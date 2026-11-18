@@ -1,6 +1,6 @@
 {
   "name": "eazybidding",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "main": "electron/main.cjs",
   "description": "本地招标参数工作台",
@@ -37,7 +37,8 @@
     },
     "win": {
       "target": "nsis",
-      "artifactName": "EazyBidding-Setup-${version}.${ext}"
+      "artifactName": "EazyBidding-Setup-${version}.${ext}",
+      "icon": "build/icon.png"
     },
     "nsis": {
       "oneClick": false,

@@ -1,20 +1,1092 @@
-const $=id=>document.getElementById(id),api=window.eb;const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let rows=[],selected=new Set(),docRows=[],current=null,deleted=false,taskId=null;let timer;
-function toast(s){$('message').textContent=s;$('message').style.display='block';clearTimeout(timer);timer=setTimeout(()=>$('message').style.display='none',5500);}
-function action(id,fn){$(id).onclick=()=>Promise.resolve().then(fn).catch(e=>toast(e.message));}
-function modal(html){$('modalBody').innerHTML=html;if(!$('modal').open)$('modal').showModal();}action('closeModal',()=>$('modal').close());
-async function catalog(){const c=await api.catalog();for(const k of ['line','product','category','level']){const list=k==='level'?(await api.list('',{},false)).map(r=>r.level):c.map(r=>r[k]);const old=$(k).value;$(k).innerHTML='<option value="">'+({line:'全部产品线',product:'全部产品',category:'全部功能分类',level:'全部参数级别'}[k])+'</option>'+[...new Set(list.filter(Boolean))].map(v=>`<option>${esc(v)}</option>`).join('');$(k).value=old;}$('tree').innerHTML='<button data-all="1">全部产品</button>'+[...new Set(c.map(r=>r.line||'未分产品线'))].map(l=>`<h5>${esc(l)}</h5>`+[...new Set(c.filter(r=>(r.line||'未分产品线')===l).map(r=>r.product))].map(p=>`<button data-product="${esc(p)}" data-line="${esc(l==='未分产品线'?'':l)}">▸ ${esc(p)}</button>`).join('')).join('');$('tree').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('line').value=b.dataset.line||'';$('product').value=b.dataset.product||'';refresh().catch(e=>toast(e.message));});}
-async function refresh(){rows=await api.list($('search').value,Object.fromEntries(['line','product','category','level','stars'].map(k=>[k,$(k).value])),deleted);selected=new Set([...selected].filter(id=>rows.some(r=>r.id===id)));$('rows').innerHTML=rows.map((r,i)=>`<tr data-id="${r.id}"><td><input type="checkbox" data-select="${r.id}" ${selected.has(r.id)?'checked':''}></td><td>${i+1}</td><td>${esc(r.product)}<p class="muted">${esc(r.category||'无功能分类')}</p></td><td><div class="excerpt">${esc(r.content)}</div></td><td class="stars">${'★'.repeat(r.stars)}</td><td>${r.attachments.length||'—'}</td></tr>`).join('');$('empty').hidden=rows.length>0;$('stats').textContent=`共 ${rows.length} 条`;$('rows').querySelectorAll('tr').forEach(tr=>tr.onclick=e=>{if(e.target.matches('input'))return;detail(rows.find(r=>r.id===tr.dataset.id));});$('rows').querySelectorAll('input').forEach(c=>c.onchange=()=>{c.checked?selected.add(c.dataset.select):selected.delete(c.dataset.select);selection();});selection();$('restore').hidden=!deleted;$('trash').hidden=deleted;$('heading').textContent=deleted?'回收站':'参数库';}
-function selection(){$('selected').textContent=`已选 ${selected.size} 条`;$('all').checked=rows.length>0&&selected.size===rows.length;}
-function showLibrary(){$('libraryView').hidden=false;$('previewView').hidden=true;}
-function fields(r={}){return ['line','product','category','level','content','requirement','stars','notes'].map(k=>`<label class="field">${({line:'产品线',product:'产品 *',category:'功能分类（可空）',level:'参数级别',content:'参数内容 *',requirement:'参数要求',stars:'推荐指数',notes:'内部备注'})[k]}${['content','requirement','notes'].includes(k)?`<textarea name="${k}">${esc(r[k])}</textarea>`:k==='stars'?`<select name="stars">${[1,2,3].map(n=>`<option value="${n}" ${r.stars===n?'selected':''}>${'★'.repeat(n)}</option>`).join('')}</select>`:`<input name="${k}" value="${esc(r[k])}">`}</label>`).join('');}
-function detail(r){current=r;$('detail').innerHTML=`<h2>${r?.id?'编辑参数':'新增参数'}</h2><form id="editForm">${fields(r||{})}<div class="actions"><button class="primary">保存</button><button type="button" id="saveNext">保存并新增</button>${r?.id?'<button type="button" id="copy">复制</button>':''}</div></form>${r?.id?'<h3>证明材料</h3><button id="addFiles">＋ 添加文件</button><div id="files"></div>':''}`;const save=async next=>{const data=Object.fromEntries(new FormData($('editForm')));const result=await api.save({...data,id:r?.id});await catalog();await refresh();detail(next?{line:result.line,product:result.product,category:result.category,stars:result.stars}:result);toast('已保存');};$('editForm').onsubmit=e=>{e.preventDefault();save(false).catch(e=>toast(e.message));};action('saveNext',()=>save(true));if(r?.id){action('copy',()=>detail({...r,id:undefined,attachments:[]}));action('addFiles',async()=>{await api.addFiles(r.id);await reloadDetail(r.id);});$('files').innerHTML=r.attachments.map(a=>`<div class="attachment"><button data-file="${a.id}">${esc(a.name)}</button> <button data-remove="${a.id}">移除</button></div>`).join('');$('files').querySelectorAll('[data-file]').forEach(b=>b.onclick=async()=>{try{const data=await api.image(r.id,b.dataset.file);if(data){modal('<h2>证明材料 · 双击图片用本地程序查看</h2><p><input id="zoom" type="range" min="50" max="300" value="100"> 图片缩放</p><div class="imageViewport"><img id="proof"></div>');$('proof').src=data;$('zoom').oninput=()=>{$('proof').style.width=$('zoom').value+'%';$('proof').style.maxWidth='none';$('proof').style.maxHeight='none';};$('proof').ondblclick=()=>api.openFile(r.id,b.dataset.file);}else await api.openFile(r.id,b.dataset.file);}catch(e){toast(e.message);}});$('files').querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{if(confirm('移除此证明材料？')){await api.removeFile(r.id,b.dataset.remove);await reloadDetail(r.id);}});}}
-async function reloadDetail(id){await refresh();detail((await api.list('',{},deleted)).find(r=>r.id===id));}
-action('new',()=>detail({line:$('line').value,product:$('product').value,category:$('category').value,stars:1}));action('library',async()=>{deleted=false;showLibrary();await refresh();});action('recycle',async()=>{deleted=true;showLibrary();await refresh();});$('all').onchange=e=>{selected=new Set(e.target.checked?rows.map(r=>r.id):[]);refresh();};$('search').oninput=()=>refresh().catch(e=>toast(e.message));for(const k of ['line','product','category','level','stars'])$(k).onchange=()=>refresh().catch(e=>toast(e.message));action('clear',async()=>{for(const k of ['search','line','product','category','level','stars'])$(k).value='';await refresh();});
-function ids(){if(!selected.size)throw Error('请先勾选条目');return [...selected];}action('trash',async()=>{const s=ids();if(confirm(`将 ${s.length} 条参数移入回收站？`)){await api.trash(s,true);await catalog();await refresh();$('detail').innerHTML='已移至回收站';}});action('restore',async()=>{await api.trash(ids(),false);await catalog();await refresh();});action('batch',()=>{ids();modal('<h2>批量修改 / 移动</h2><p>只修改勾选字段，功能分类可清空。</p><form id="batchForm">'+['line','product','category','level','stars'].map(k=>`<label class="field"><input type="checkbox" data-enable="${k}"> 修改 ${({line:'产品线',product:'产品',category:'功能分类',level:'参数级别',stars:'推荐指数'})[k]}<input name="${k}"></label>`).join('')+'<button class="primary">应用</button></form>');$('batchForm').onsubmit=async e=>{e.preventDefault();try{const data=Object.fromEntries(new FormData(e.target));const c={};e.target.querySelectorAll('[data-enable]:checked').forEach(el=>c[el.dataset.enable]=data[el.dataset.enable]);await api.batch(ids(),c);$('modal').close();await catalog();await refresh();toast('已批量更新');}catch(e){toast(e.message);}};});
-function preview(){$('libraryView').hidden=true;$('previewView').hidden=false;$('heading').textContent='文档生成';$('count').textContent=docRows.length;$('previewRows').innerHTML=docRows.map((r,i)=>`<article class="previewCard"><div class="actions"><strong>${i+1}. ${esc(r.product)}</strong><button data-up="${i}">↑</button><button data-down="${i}">↓</button><button data-del="${i}">移出</button></div><label>参数内容<textarea data-content="${i}">${esc(r.content)}</textarea></label><label>参数要求<textarea data-requirement="${i}">${esc(r.requirement)}</textarea></label></article>`).join('');for(const k of ['content','requirement'])$('previewRows').querySelectorAll(`[data-${k}]`).forEach(el=>el.oninput=()=>docRows[Number(el.dataset[k])][k]=el.value);for(const kind of ['up','down','del'])$('previewRows').querySelectorAll(`[data-${kind}]`).forEach(b=>b.onclick=()=>{const i=Number(b.dataset[kind]);if(kind==='del')docRows.splice(i,1);else{const j=i+(kind==='up'?-1:1);if(j>=0&&j<docRows.length)[docRows[i],docRows[j]]=[docRows[j],docRows[i]];}preview();});}
-action('addToDoc',()=>{const chosen=ids();for(const r of rows.filter(r=>chosen.includes(r.id)))if(!docRows.some(x=>x.id===r.id))docRows.push(structuredClone(r));$('count').textContent=docRows.length;toast('已加入文档清单');});action('previewNav',preview);function task(){if(!docRows.length)throw Error('请先添加参数');return {id:taskId,title:$('title').value,rows:docRows,custom:$('custom').checked};}action('saveTask',async()=>{taskId=(await api.saveTask(task())).id;toast('任务已保存');});action('word',async()=>{if(await api.word(task()))toast('Word 已导出');});action('template',async()=>{if(await api.template())toast('模板已设置。支持 {title}、{#rows}{no} {product} {content} {requirement}{/rows}');});action('tasks',async()=>{const tasks=await api.tasks();modal('<h2>已保存任务</h2>'+tasks.map((t,i)=>`<div class="task"><button data-task="${i}">${esc(t.title)} · ${t.rows.length} 条</button></div>`).join(''));$('modalBody').querySelectorAll('[data-task]').forEach(b=>b.onclick=()=>{const t=tasks[Number(b.dataset.task)];taskId=t.id;docRows=structuredClone(t.rows);$('title').value=t.title;$('custom').checked=!!t.custom;$('modal').close();preview();});});
-action('import',async()=>{const data=await api.parse();if(!data)return;modal('<h2>导入预览与校正</h2><p>每行按一条参数识别。可编辑、移除；产品与参数内容不能为空。</p><div class="toolbar"><input id="defaultLine" placeholder="统一产品线"><input id="defaultProduct" placeholder="统一产品"><button id="applyDefaults">应用到全部</button><button id="confirmImport" class="primary">确认导入</button></div><div id="imports"></div>');const render=()=>{$('imports').innerHTML=data.map((r,i)=>`<div class="importRow" data-index="${i}"><b>${i+1}</b><button data-remove-row="${i}">移除</button>${['line','product','category','level','stars'].map(k=>`<input data-key="${k}" placeholder="${({line:'产品线',product:'产品 *',category:'功能分类',level:'参数级别',stars:'1—3星'})[k]}" value="${esc(r[k])}">`).join('')}<textarea data-key="content" placeholder="参数内容">${esc(r.content)}</textarea><textarea data-key="requirement" placeholder="参数要求">${esc(r.requirement)}</textarea></div>`).join('');$('imports').querySelectorAll('[data-key]').forEach(el=>el.oninput=()=>data[Number(el.closest('[data-index]').dataset.index)][el.dataset.key]=el.value);$('imports').querySelectorAll('[data-remove-row]').forEach(b=>b.onclick=()=>{data.splice(Number(b.dataset.removeRow),1);render();});};render();action('applyDefaults',()=>{data.forEach(r=>{if($('defaultLine').value)r.line=$('defaultLine').value;if($('defaultProduct').value)r.product=$('defaultProduct').value;});render();});action('confirmImport',async()=>{const n=await api.importRows(data);$('modal').close();await catalog();await refresh();toast(`已导入 ${n} 条`);});});
-action('backup',async()=>{if(await api.backup())toast('完整备份已保存');});action('export',()=>{modal('<h2>分享参数库</h2><p>已勾选时仅导出选中条目，否则导出当前筛选结果。</p><label><input id="shareFiles" type="checkbox" checked>包含证明材料</label><p><label><input id="shareNotes" type="checkbox">包含内部备注</label></p><label><input id="shareStars" type="checkbox" checked>包含推荐指数</label><p><button id="confirmExport" class="primary">导出资料包</button></p>');action('confirmExport',async()=>{if(await api.export(selected.size?[...selected]:rows.map(r=>r.id),{attachments:$('shareFiles').checked,notes:$('shareNotes').checked,stars:$('shareStars').checked})){toast('资料包已导出');$('modal').close();}});});action('excel',async()=>{await api.excel(selected.size?[...selected]:rows.map(r=>r.id));});action('merge',async()=>{const s=await api.inspectPackage();if(!s)return;modal(`<h2>导入参数资料包</h2><p>共 ${s.total} 条，已有编号 ${s.existing} 条。导入前自动备份。</p><button id="mergeNew">仅新增，保留本地版本</button> <button id="mergeReplace">新增并采用导入版本</button>`);for(const [id,mode]of [['mergeNew','new'],['mergeReplace','replace']])action(id,async()=>{await api.mergePackage(mode);$('modal').close();await catalog();await refresh();toast('资料包已合并');});});action('update',async()=>{toast('正在检查更新…');const r=await api.checkUpdate();if(!r.available)return toast('当前已是最新版本');if(confirm(`发现版本 ${r.version}，下载更新？`)){toast('正在下载更新…');await api.downloadUpdate();if(confirm('更新已下载，立即重启安装？'))await api.installUpdate();}});
-(async()=>{$('version').textContent='v'+await api.version();await catalog();await refresh();})().catch(e=>toast(e.message));
-
-action('restoreBackup',async()=>{if(confirm('恢复将替换当前参数库和生成任务，继续？恢复前会自动备份。')&&await api.restoreBackup()){await catalog();await refresh();toast('备份已恢复');}});
+const $ = (id) => document.getElementById(id);
+const api = window.eb;
+const esc = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const state = {
+  view: "library",
+  all: [],
+  rows: [],
+  selected: new Set(),
+  docRows: [],
+  taskId: null,
+  page: 1,
+  size: 20,
+  importRows: [],
+  drawerDirty: false,
+  docDirty: false,
+  current: null,
+  request: 0,
+};
+let messageTimer, searchTimer, modalResolve;
+function toast(text, error = false) {
+  $("message").textContent = text;
+  $("message").classList.toggle("error", error);
+  $("message").style.display = "block";
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(
+    () => ($("message").style.display = "none"),
+    error ? 8500 : 4000,
+  );
+}
+function run(fn) {
+  return Promise.resolve()
+    .then(fn)
+    .catch((e) => {
+      toast(e.message, true);
+    });
+}
+function action(id, fn) {
+  $(id).onclick = (event) => run(() => fn(event));
+}
+async function busy(button, text, fn) {
+  const old = button.textContent;
+  button.disabled = true;
+  button.textContent = text;
+  try {
+    return await fn();
+  } finally {
+    button.disabled = false;
+    button.textContent = old;
+  }
+}
+function modal(title, html) {
+  $("modalTitle").textContent = title;
+  $("modalBody").innerHTML = html;
+  if (!$("modal").open) $("modal").showModal();
+}
+function closeModal() {
+  $("modal").close();
+  if (modalResolve) {
+    modalResolve(false);
+    modalResolve = null;
+  }
+}
+function ask(title, text, label = "确认") {
+  return new Promise((resolve) => {
+    modalResolve = resolve;
+    modal(
+      title,
+      `<p>${esc(text)}</p><div class="modal-actions"><button id="askCancel" class="button">取消</button><button id="askConfirm" class="button primary">${esc(label)}</button></div>`,
+    );
+    action("askCancel", closeModal);
+    action("askConfirm", () => {
+      modalResolve = null;
+      $("modal").close();
+      resolve(true);
+    });
+  });
+}
+action("closeModal", closeModal);
+$("modal").addEventListener("cancel", (e) => {
+  e.preventDefault();
+  closeModal();
+});
+function setDrawer(open) {
+  $("detail").hidden = !open;
+  $("drawerBackdrop").hidden = !open;
+  document.querySelector("main").inert = open;
+  document.querySelector(".sidebar").inert = open;
+}
+function currentDeleted() {
+  return state.view === "recycle";
+}
+function unique(values) {
+  return [...new Set(values.filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b, "zh-CN"),
+  );
+}
+function options(id, values, label) {
+  const old = $(id).value;
+  $(id).innerHTML =
+    `<option value="">${label}</option>` +
+    unique(values)
+      .map((v) => `<option value="${esc(v)}">${esc(v)}</option>`)
+      .join("");
+  $(id).value = values.includes(old) ? old : "";
+}
+function catalog() {
+  const live = state.all.filter((r) => !r.deleted);
+  const source = state.all.filter((r) => !!r.deleted === currentDeleted());
+  options(
+    "line",
+    source.map((r) => r.line),
+    "全部产品线",
+  );
+  const lineRows = source.filter(
+    (r) => !$("line").value || r.line === $("line").value,
+  );
+  options(
+    "product",
+    lineRows.map((r) => r.product),
+    "全部产品",
+  );
+  const productRows = lineRows.filter(
+    (r) => !$("product").value || r.product === $("product").value,
+  );
+  options(
+    "category",
+    productRows.map((r) => r.category),
+    "全部功能分类",
+  );
+  options(
+    "level",
+    productRows.map((r) => r.level),
+    "全部参数级别",
+  );
+  $("metricRows").textContent = live.length;
+  $("libraryCount").textContent = live.length;
+  $("metricProducts").textContent = unique(live.map((r) => r.product)).length;
+  $("metricLines").textContent =
+    unique(live.map((r) => r.line)).length + " 条产品线";
+  $("metricFiles").textContent = live.reduce(
+    (n, r) => n + r.attachments.length,
+    0,
+  );
+  updateDocCount();
+  const groups = unique(live.map((r) => r.line || "未分产品线"));
+  $("tree").innerHTML = groups.length
+    ? groups
+        .map(
+          (line) =>
+            `<h5>${esc(line)}</h5>` +
+            unique(
+              live
+                .filter((r) => (r.line || "未分产品线") === line)
+                .map((r) => r.product),
+            )
+              .map(
+                (product) =>
+                  `<button data-product="${esc(product)}" data-line="${esc(line === "未分产品线" ? "" : line)}" class="${$("product").value === product ? "active" : ""}"><span>▱</span>${esc(product)}<span>${live.filter((r) => r.product === product && (r.line || "未分产品线") === line).length}</span></button>`,
+              )
+              .join(""),
+        )
+        .join("")
+    : '<div class="tree-empty">添加或导入参数后，<br>这里会自动显示产品目录。</div>';
+  $("tree")
+    .querySelectorAll("button")
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          run(async () => {
+            await navigate("library");
+            $("line").value = b.dataset.line;
+            catalog();
+            $("product").value = b.dataset.product;
+            $("category").value = "";
+            state.page = 1;
+            catalog();
+            await refresh();
+          })),
+    );
+}
+async function load() {
+  const [live, trash] = await Promise.all([
+    api.list("", {}, false),
+    api.list("", {}, true),
+  ]);
+  state.all = [...live, ...trash];
+  state.selected = new Set(
+    [...state.selected].filter((id) =>
+      state.all.some((r) => r.id === id && !!r.deleted === currentDeleted()),
+    ),
+  );
+  catalog();
+  await refresh();
+}
+async function refresh() {
+  const token = ++state.request;
+  const filters = Object.fromEntries(
+    ["line", "product", "category", "level", "stars"].map((k) => [
+      k,
+      $(k).value,
+    ]),
+  );
+  const rows = await api.list($("search").value, filters, currentDeleted());
+  if (token !== state.request) return;
+  const sort = $("sort").value;
+  rows.sort(
+    sort === "stars"
+      ? (a, b) => b.stars - a.stars
+      : sort === "product"
+        ? (a, b) => a.product.localeCompare(b.product, "zh-CN")
+        : (a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)),
+  );
+  state.rows = rows;
+  state.page = Math.max(
+    1,
+    Math.min(state.page, Math.ceil(rows.length / state.size) || 1),
+  );
+  renderRows();
+}
+function visibleRows() {
+  return state.rows.slice(
+    (state.page - 1) * state.size,
+    state.page * state.size,
+  );
+}
+function renderRows() {
+  const rows = visibleRows(),
+    deleted = currentDeleted();
+  $("rows").innerHTML = rows
+    .map(
+      (r, i) =>
+        `<tr data-id="${esc(r.id)}" class="${state.selected.has(r.id) ? "selected" : ""}"><td class="check-col"><input type="checkbox" data-select="${esc(r.id)}" aria-label="选择 ${esc(r.product)} 参数" ${state.selected.has(r.id) ? "checked" : ""}></td><td class="muted">${String((state.page - 1) * state.size + i + 1).padStart(2, "0")}</td><td><div class="product-name">${esc(r.product)}</div><div class="product-category">${esc(r.category || "未设置功能分类")}</div></td><td><div class="excerpt">${esc(r.content)}</div>${r.requirement ? `<span class="requirement-hint">要求 · ${esc(r.requirement)}</span>` : ""}</td><td><span class="stars">${"★".repeat(r.stars)}<span class="muted">${"☆".repeat(3 - r.stars)}</span></span></td><td><span class="attachment-count">${r.attachments.length ? "▱ " + r.attachments.length : "—"}</span></td><td class="row-actions"><button data-edit="${esc(r.id)}">${deleted ? "查看" : "编辑"} →</button></td></tr>`,
+    )
+    .join("");
+  $("rows")
+    .querySelectorAll("tr")
+    .forEach(
+      (tr) =>
+        (tr.onclick = (e) => {
+          if (e.target.matches("input")) return;
+          run(() => openEditor(state.all.find((r) => r.id === tr.dataset.id)));
+        }),
+    );
+  $("rows")
+    .querySelectorAll("[data-select]")
+    .forEach(
+      (el) =>
+        (el.onchange = () => {
+          el.checked
+            ? state.selected.add(el.dataset.select)
+            : state.selected.delete(el.dataset.select);
+          renderRows();
+        }),
+    );
+  $("stats").textContent = `${state.rows.length} 条参数`;
+  $("listHeading").textContent = deleted
+    ? "已删除的参数"
+    : $("product").value || "全部参数";
+  $("pageInfo").textContent =
+    `${state.page} / ${Math.max(1, Math.ceil(state.rows.length / state.size))}`;
+  $("prevPage").disabled = state.page === 1;
+  $("nextPage").disabled = state.page * state.size >= state.rows.length;
+  $("empty").hidden = state.rows.length > 0;
+  if (!state.rows.length) {
+    const hasData = state.all.some((r) => !!r.deleted === deleted);
+    $("empty").innerHTML =
+      `<div class="empty-symbol">${deleted ? "♧" : "▤"}</div><h3>${deleted ? "回收站为空" : hasData ? "没有找到匹配的参数" : "从第一条参数开始"}</h3><p>${deleted ? "删除的参数会保留在这里，需要时可勾选恢复。" : hasData ? "试试其他关键词，或清空筛选条件。" : "手动维护产品参数，或从已有 Word / Excel 资料中批量导入。"}</p>${deleted ? "" : hasData ? '<button id="emptyReset" class="button">清空筛选</button>' : '<button id="emptyNew" class="button primary">＋ 新增参数</button><button id="emptyImport" class="button">导入现有资料</button>'}`;
+    if ($("emptyNew")) action("emptyNew", () => openEditor());
+    if ($("emptyImport")) action("emptyImport", () => navigate("import"));
+    if ($("emptyReset")) action("emptyReset", resetFilters);
+  }
+  $("selectionBar").hidden = !state.selected.size;
+  $("selected").textContent = `已选择 ${state.selected.size} 条`;
+  $("all").checked =
+    rows.length > 0 && rows.every((r) => state.selected.has(r.id));
+  $("all").indeterminate =
+    rows.some((r) => state.selected.has(r.id)) && !$("all").checked;
+  for (const id of ["addToDoc", "batch", "trash"]) $(id).hidden = deleted;
+  $("restore").hidden = !deleted;
+}
+async function resetFilters() {
+  for (const k of ["search", "line", "product", "category", "level", "stars"])
+    $(k).value = "";
+  state.page = 1;
+  catalog();
+  await refresh();
+}
+const viewInfo = {
+  library: [
+    "参数库",
+    "PARAMETER LIBRARY",
+    "集中维护产品参数，将可靠的产品能力转化为标准化文档。",
+  ],
+  recycle: [
+    "回收站",
+    "RECYCLE BIN",
+    "删除的参数可在这里恢复，原有证明材料会一同保留。",
+  ],
+  import: [
+    "导入中心",
+    "IMPORT CENTER",
+    "从已有资料中提取参数，校正后再写入本地资料库。",
+  ],
+  preview: [
+    "文档工作台",
+    "DOCUMENT WORKSPACE",
+    "组合条目、调整内容，生成适合当前项目的标准化文档。",
+  ],
+  data: [
+    "数据与备份",
+    "DATA & BACKUP",
+    "分享资料、保留备份，让本地参数库安全有序地流转。",
+  ],
+};
+async function navigate(view) {
+  if (!(await closeEditor())) return false;
+  const switchedTrash = currentDeleted() !== (view === "recycle");
+  state.view = view;
+  for (const [key, id] of Object.entries({
+    library: "libraryView",
+    recycle: "libraryView",
+    import: "importView",
+    preview: "previewView",
+    data: "dataView",
+  }))
+    if (key !== "recycle")
+      $(id).hidden = key !== (view === "recycle" ? "library" : view);
+  document
+    .querySelectorAll(".nav")
+    .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  const [heading, eyebrow, subtitle] = viewInfo[view];
+  $("heading").textContent = heading;
+  $("breadcrumb").textContent = heading;
+  $("eyebrow").textContent = eyebrow;
+  $("subtitle").textContent = subtitle;
+  $("headerActions").hidden = view !== "library";
+  $("metrics").hidden = view === "recycle";
+  if (switchedTrash) {
+    state.selected.clear();
+    await resetFilters();
+  }
+  if (view === "import" && !state.importRows.length) {
+    $("doneStep").classList.remove("active");
+    $("reviewStep").classList.remove("active");
+  }
+  if (view === "preview") {
+    renderPreview();
+    await tasks();
+  }
+  if (view === "library" || view === "recycle") {
+    catalog();
+    await refresh();
+  }
+  document.querySelector("main").scrollTop = 0;
+  return true;
+}
+for (const [id, view] of Object.entries({
+  library: "library",
+  recycle: "recycle",
+  importNav: "import",
+  import: "import",
+  previewNav: "preview",
+  openDoc: "preview",
+  dataNav: "data",
+  backToLibrary: "library",
+}))
+  action(id, () => navigate(view));
+action("resetTree", async () => {
+  await navigate("library");
+  await resetFilters();
+});
+action("clear", resetFilters);
+action("unselect", () => {
+  state.selected.clear();
+  renderRows();
+});
+$("search").oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.page = 1;
+    run(refresh);
+  }, 160);
+};
+for (const id of ["line", "product", "category", "level", "stars", "sort"])
+  $(id).onchange = () =>
+    run(async () => {
+      state.page = 1;
+      if (id === "line") {
+        $("product").value = "";
+        $("category").value = "";
+      }
+      if (id === "product") $("category").value = "";
+      catalog();
+      await refresh();
+    });
+$("all").onchange = (e) => {
+  visibleRows().forEach((r) =>
+    e.target.checked ? state.selected.add(r.id) : state.selected.delete(r.id),
+  );
+  renderRows();
+};
+action("prevPage", () => {
+  state.page--;
+  renderRows();
+});
+action("nextPage", () => {
+  state.page++;
+  renderRows();
+});
+function ids() {
+  if (!state.selected.size) throw Error("请先勾选参数条目");
+  return [...state.selected];
+}
+const labels = {
+  line: "产品线",
+  product: "产品名称",
+  category: "功能分类",
+  level: "参数级别",
+  content: "参数内容",
+  requirement: "参数要求",
+  stars: "推荐指数",
+  notes: "内部备注",
+};
+function field(key, value = "", required = false) {
+  const text = ["content", "requirement", "notes"].includes(key);
+  return `<label class="field">${labels[key]} ${required ? '<span class="required">*</span>' : ""}${key === "stars" ? `<select name="stars">${[1, 2, 3].map((n) => `<option value="${n}" ${Number(value) === n ? "selected" : ""}>${"★".repeat(n)} ${n}星</option>`).join("")}</select>` : text ? `<textarea class="${key === "content" ? "content-input" : ""}" name="${key}" ${required ? "required" : ""} placeholder="${key === "requirement" ? "例如：需提供证书或检测报告" : key === "notes" ? "仅供内部维护，不默认写入文档" : "输入完整的技术参数条款"}">${esc(value)}</textarea>` : `<input name="${key}" value="${esc(value)}" ${required ? "required" : ""} list="suggest-${key}" placeholder="${required ? "填写或选择产品名称" : "可选，支持直接输入"}">`}</label>`;
+}
+async function closeEditor() {
+  if ($("detail").hidden) return true;
+  if (
+    state.drawerDirty &&
+    !(await ask(
+      "放弃本次修改？",
+      "尚未保存的内容将丢失，参数库原文不会改变。",
+      "放弃修改",
+    ))
+  )
+    return false;
+  setDrawer(false);
+  state.drawerDirty = false;
+  return true;
+}
+async function openEditor(row) {
+  if (!(await closeEditor())) return;
+  const r = row || {
+    line: $("line").value,
+    product: $("product").value,
+    category: $("category").value,
+    stars: 1,
+  };
+  state.current = r;
+  state.drawerDirty = false;
+  const readonly = currentDeleted() && !!r.id;
+  $("detail").innerHTML =
+    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : r.id ? "编辑参数" : "新增参数"}</h2><p class="muted">${readonly ? "恢复后可继续编辑" : "带 * 为必填项，修改后点击保存"}</p></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm"><div class="drawer-body"><section class="form-section"><div class="form-section-title">01 · 产品归属</div><div class="form-grid">${["line", "product", "category", "level"].map((k) => field(k, r[k], k === "product")).join("")}</div></section><section class="form-section"><div class="form-section-title">02 · 参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${field("stars", r.stars)}</div>${field("notes", r.notes)}</section><section class="form-section"><div class="form-section-title">03 · 证明材料</div>${r.id ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : '<div class="attachment-empty">先保存条目，再添加图片、证书或其他证明文件。</div>'}</section></div><div class="drawer-footer">${r.id && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : '<button type="button" id="saveNext" class="button">保存并新增</button><button id="saveEdit" class="button primary">保存参数</button>'}</div></form>`;
+  for (const k of ["line", "product", "category", "level"]) {
+    const list = document.createElement("datalist");
+    list.id = "suggest-" + k;
+    list.innerHTML = unique(
+      state.all
+        .filter(
+          (x) =>
+            !x.deleted &&
+            (k !== "category" || !r.product || x.product === r.product),
+        )
+        .map((x) => x[k]),
+    )
+      .map((v) => `<option value="${esc(v)}">`)
+      .join("");
+    $("detail").appendChild(list);
+  }
+  setDrawer(true);
+  action("closeEditor", closeEditor);
+  action("cancelEdit", closeEditor);
+  $("editForm").oninput = (event) => {
+    state.drawerDirty = true;
+    if (event.target.name === "product") {
+      const product = event.target.value;
+      $("suggest-category").innerHTML = unique(
+        state.all
+          .filter((x) => !x.deleted && x.product === product)
+          .map((x) => x.category),
+      )
+        .map((v) => `<option value="${esc(v)}">`)
+        .join("");
+    }
+  };
+  const save = async (next) => {
+    if (!$("editForm").reportValidity()) return;
+    const data = Object.fromEntries(new FormData($("editForm")));
+    if (!data.product.trim() || !data.content.trim())
+      throw Error("产品名称和参数内容不能为空");
+    await busy($("saveEdit"), "保存中…", async () => {
+      const saved = await api.save({ ...data, id: r.id });
+      state.drawerDirty = false;
+      await load();
+      if (next)
+        await openEditor({
+          line: saved.line,
+          product: saved.product,
+          category: saved.category,
+          stars: saved.stars,
+        });
+      else {
+        setDrawer(false);
+      }
+      toast("参数已保存");
+    });
+  };
+  if (readonly) {
+    $("editForm")
+      .querySelectorAll("input,select,textarea")
+      .forEach((el) => (el.disabled = true));
+    $("editForm").onsubmit = (e) => e.preventDefault();
+  } else {
+    $("editForm").onsubmit = (e) => {
+      e.preventDefault();
+      run(() => save(false));
+    };
+    action("saveNext", () => save(true));
+    if (r.id)
+      action("copy", async () => {
+        const data = Object.fromEntries(new FormData($("editForm")));
+        if (
+          state.drawerDirty &&
+          !(await ask(
+            "复制当前内容？",
+            "当前编辑内容将复制为一条新参数，原条目保持不变。",
+            "继续复制",
+          ))
+        )
+          return;
+        state.drawerDirty = false;
+        await openEditor({ ...data, id: undefined });
+      });
+  }
+  if (r.id) {
+    renderFiles(r, readonly);
+    if (!readonly)
+      action("addFiles", async () => {
+        if (state.drawerDirty) throw Error("请先保存文字修改，再添加证明材料");
+        await api.addFiles(r.id);
+        await load();
+        state.drawerDirty = false;
+        await openEditor(state.all.find((x) => x.id === r.id));
+      });
+  }
+  setTimeout(() => $("editForm").querySelector("[name=product]")?.focus(), 20);
+}
+function renderFiles(row, readonly) {
+  $("files").innerHTML = row.attachments.length
+    ? row.attachments
+        .map(
+          (a) =>
+            `<div class="attachment"><span>▱</span><button type="button" class="attachment-name" data-file="${esc(a.id)}">${esc(a.name)}</button>${readonly ? "" : `<button type="button" class="icon-button" data-remove="${esc(a.id)}" title="移除附件">×</button>`}</div>`,
+        )
+        .join("")
+    : '<div class="attachment-empty">暂无证明材料，点击“添加文件”关联本地资料。</div>';
+  $("files")
+    .querySelectorAll("[data-file]")
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          run(async () => {
+            const data = await api.image(row.id, b.dataset.file);
+            if (!data) return api.openFile(row.id, b.dataset.file);
+            modal(
+              "证明材料",
+              '<p>拖动滑块缩放；双击图片用本地程序查看。</p><input id="zoom" type="range" min="50" max="300" value="100" aria-label="图片缩放"><div class="imageViewport"><img id="proof" alt="证明材料"></div>',
+            );
+            $("proof").src = data;
+            $("zoom").oninput = () => {
+              $("proof").style.width = $("zoom").value + "%";
+              $("proof").style.maxWidth = "none";
+              $("proof").style.maxHeight = "none";
+            };
+            $("proof").ondblclick = () =>
+              run(() => api.openFile(row.id, b.dataset.file));
+          })),
+    );
+  $("files")
+    .querySelectorAll("[data-remove]")
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          run(async () => {
+            if (state.drawerDirty) throw Error("请先保存文字修改，再移除附件");
+            if (
+              await ask("移除证明材料？", "仅移除当前条目的这个附件。", "移除")
+            ) {
+              await api.removeFile(row.id, b.dataset.remove);
+              await load();
+              await openEditor(state.all.find((x) => x.id === row.id));
+            }
+          })),
+    );
+}
+action("new", () => openEditor());
+action("drawerBackdrop", closeEditor);
+action("trash", async () => {
+  const selected = ids();
+  if (
+    await ask(
+      "移入回收站？",
+      `将 ${selected.length} 条参数移入回收站。可随时恢复，证明材料一并保留。`,
+      "移入回收站",
+    )
+  ) {
+    await api.trash(selected, true);
+    state.selected.clear();
+    await load();
+    toast("已移入回收站");
+  }
+});
+action("restore", async () => {
+  await api.trash(ids(), false);
+  state.selected.clear();
+  await load();
+  toast("参数已恢复到资料库");
+});
+action("batch", () => {
+  ids();
+  modal(
+    "批量修改参数",
+    `<p>已选择 ${state.selected.size} 条。勾选需要修改的字段，再填写新值；未勾选字段不改变。</p><form id="batchForm">${["line", "product", "category", "level", "stars"].map((k) => `<label class="option-row"><input type="checkbox" data-enable="${k}"><span>${labels[k]}</span>${k === "stars" ? '<select name="stars" disabled><option value="1">★</option><option value="2">★★</option><option value="3">★★★</option></select>' : `<input name="${k}" placeholder="${k === "category" ? "留空可清除分类" : "填写新的" + labels[k]}" disabled>`}</label>`).join("")}<div class="modal-actions"><button type="button" id="cancelBatch" class="button">取消</button><button class="button primary">应用修改</button></div></form>`,
+  );
+  action("cancelBatch", closeModal);
+  $("batchForm")
+    .querySelectorAll("[data-enable]")
+    .forEach(
+      (el) =>
+        (el.onchange = () =>
+          ($("batchForm").elements[el.dataset.enable].disabled = !el.checked)),
+    );
+  $("batchForm").onsubmit = (e) => {
+    e.preventDefault();
+    run(async () => {
+      const values = Object.fromEntries(new FormData(e.target));
+      if (!Object.keys(values).length)
+        throw Error("请勾选至少一个需要修改的字段");
+      if ("product" in values && !values.product.trim())
+        throw Error("产品名称不能为空");
+      await api.batch(ids(), values);
+      closeModal();
+      await load();
+      toast("批量修改已保存");
+    });
+  };
+});
+function updateDocCount() {
+  for (const id of ["count", "metricDoc", "docTotal"])
+    $(id).textContent = state.docRows.length;
+}
+function renderPreview() {
+  updateDocCount();
+  $("docProducts").textContent = state.docRows.length
+    ? unique(state.docRows.map((r) => r.product)).join(" / ")
+    : "从参数库勾选条目，加入本次文档。";
+  $("saveTask").disabled = !state.docRows.length;
+  $("word").disabled = !state.docRows.length;
+  $("previewRows").innerHTML = state.docRows.length
+    ? state.docRows
+        .map(
+          (r, i) =>
+            `<article class="previewCard"><div class="preview-heading"><span class="index-badge">${String(i + 1).padStart(2, "0")}</span><strong>${esc(r.product)} ${r.category ? `<span class="muted">/ ${esc(r.category)}</span>` : ""}</strong><button class="icon-button" data-up="${i}" title="上移" ${i === 0 ? "disabled" : ""}>↑</button><button class="icon-button" data-down="${i}" title="下移" ${i === state.docRows.length - 1 ? "disabled" : ""}>↓</button><button class="icon-button" data-del="${i}" title="移出本次文档">×</button></div><label class="field">参数内容<textarea data-content="${i}">${esc(r.content)}</textarea></label><label class="field">参数要求<textarea data-requirement="${i}">${esc(r.requirement)}</textarea></label></article>`,
+        )
+        .join("")
+    : '<div class="panel empty-state"><div class="empty-symbol">▧</div><h3>先选参数，再生成文档</h3><p>到参数库勾选需要的条目，点击“加入文档清单”。<br>回到这里调整顺序、编辑内容并导出 Word。</p><button id="emptyDocAdd" class="button primary">从参数库添加 →</button></div>';
+  if ($("emptyDocAdd")) action("emptyDocAdd", () => navigate("library"));
+  for (const key of ["content", "requirement"])
+    $("previewRows")
+      .querySelectorAll(`[data-${key}]`)
+      .forEach(
+        (el) =>
+          (el.oninput = () => {
+            state.docRows[Number(el.dataset[key])][key] = el.value;
+            state.docDirty = true;
+          }),
+      );
+  for (const kind of ["up", "down", "del"])
+    $("previewRows")
+      .querySelectorAll(`[data-${kind}]`)
+      .forEach(
+        (b) =>
+          (b.onclick = () => {
+            const i = Number(b.dataset[kind]);
+            if (kind === "del") state.docRows.splice(i, 1);
+            else {
+              const j = i + (kind === "up" ? -1 : 1);
+              [state.docRows[i], state.docRows[j]] = [
+                state.docRows[j],
+                state.docRows[i],
+              ];
+            }
+            state.docDirty = true;
+            renderPreview();
+          }),
+      );
+}
+action("addToDoc", async () => {
+  const chosen = new Set(ids());
+  let n = 0;
+  for (const r of state.all.filter((r) => chosen.has(r.id) && !r.deleted))
+    if (!state.docRows.some((x) => x.id === r.id)) {
+      state.docRows.push(structuredClone(r));
+      n++;
+    }
+  if (n) state.docDirty = true;
+  state.selected.clear();
+  renderRows();
+  updateDocCount();
+  toast(
+    n
+      ? `已加入 ${n} 条参数，可前往文档工作台继续编辑`
+      : "所选参数已在文档清单中",
+  );
+});
+function task() {
+  if (!state.docRows.length) throw Error("请先从参数库添加条目");
+  if (!$("title").value.trim()) throw Error("请填写文档名称");
+  if (state.docRows.some((r) => !r.content.trim()))
+    throw Error("文档中存在内容为空的参数，请补充或移除");
+  return {
+    id: state.taskId,
+    title: $("title").value.trim(),
+    rows: state.docRows,
+    custom: $("custom").value === "custom",
+  };
+}
+async function tasks() {
+  const data = await api.tasks();
+  $("taskList").innerHTML = data.length
+    ? data
+        .map(
+          (t, i) =>
+            `<button class="task-item ${t.id === state.taskId ? "active" : ""}" data-task="${i}">${esc(t.title)}<small>${t.rows.length} 条参数 · 点击继续编辑</small></button>`,
+        )
+        .join("")
+    : '<p class="muted">保存任务后，可在这里继续编辑。</p>';
+  $("taskList")
+    .querySelectorAll("[data-task]")
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          run(async () => {
+            if (
+              state.docDirty &&
+              !(await ask(
+                "打开已保存任务？",
+                "当前文档有未保存的修改，打开其他任务将丢弃这些修改。",
+                "打开任务",
+              ))
+            )
+              return;
+            const t = data[Number(b.dataset.task)];
+            state.taskId = t.id;
+            state.docRows = structuredClone(t.rows);
+            $("title").value = t.title;
+            $("custom").value = t.custom ? "custom" : "default";
+            state.docDirty = false;
+            renderPreview();
+            await tasks();
+          })),
+    );
+}
+action("refreshTasks", tasks);
+$("title").oninput = () => (state.docDirty = true);
+$("custom").onchange = () => (state.docDirty = true);
+action("saveTask", () =>
+  busy($("saveTask"), "保存中…", async () => {
+    state.taskId = (await api.saveTask(task())).id;
+    state.docDirty = false;
+    await tasks();
+    toast("任务已保存，可稍后继续编辑");
+  }),
+);
+action("word", () =>
+  busy($("word"), "正在生成…", async () => {
+    if (await api.word(task())) toast("Word 文档已导出");
+  }),
+);
+action("newTask", async () => {
+  if (
+    state.docRows.length &&
+    !(await ask(
+      "新建空白任务？",
+      "当前文档清单将清空。已保存的任务仍可重新打开。",
+      "新建任务",
+    ))
+  )
+    return;
+  state.docRows = [];
+  state.taskId = null;
+  state.docDirty = false;
+  $("title").value = "招标技术参数";
+  $("custom").value = "default";
+  renderPreview();
+  await tasks();
+});
+action("template", () => {
+  modal(
+    "使用自己的 Word 模板",
+    '<p>请使用已设置占位字段的 .docx 模板。选择后将用于“我的 Word 模板”输出。</p><p>文档标题：{title}<br>重复条目：{#rows} … {/rows}<br>条目字段：{no}、{product}、{content}、{requirement}</p><div class="modal-actions"><button id="chooseTemplate" class="button primary">选择模板文件</button></div>',
+  );
+  action("chooseTemplate", async () => {
+    if (await api.template()) {
+      $("custom").value = "custom";
+      state.docDirty = true;
+      closeModal();
+      toast("模板已设置");
+    }
+  });
+});
+function validImport(r) {
+  return !!String(r.product || "").trim() && !!String(r.content || "").trim();
+}
+function validateImport() {
+  const missing = state.importRows.filter((r) => !validImport(r)).length;
+  $("importSummary").textContent = `识别到 ${state.importRows.length} 条`;
+  $("importValidation").textContent = missing
+    ? `${missing} 条缺少产品名称或参数内容，请补充后入库。`
+    : state.importRows.length
+      ? "所有条目已通过必填检查，可确认入库。"
+      : "没有可导入的条目，请重新选择文件。";
+  $("confirmImport").disabled = missing > 0 || !state.importRows.length;
+  $("confirmImport").textContent = `确认入库（${state.importRows.length} 条）`;
+  $("imports")
+    .querySelectorAll("[data-import-index]")
+    .forEach((el) => {
+      const i = Number(el.dataset.importIndex);
+      el.classList.toggle("invalid", !validImport(state.importRows[i]));
+      el.querySelector(".invalid-note").textContent = validImport(
+        state.importRows[i],
+      )
+        ? ""
+        : "待补充：产品名称和参数内容为必填项";
+    });
+}
+function renderImport() {
+  const data = state.importRows;
+  $("importStart").hidden = true;
+  $("importReview").hidden = false;
+  $("reviewStep").classList.add("active");
+  $("imports").innerHTML = data
+    .map(
+      (r, i) =>
+        `<div class="import-item" data-import-index="${i}"><span class="item-num">${i + 1}</span><div><div class="import-fields"><input data-key="line" aria-label="产品线" placeholder="产品线" value="${esc(r.line)}"><input data-key="product" aria-label="产品名称" placeholder="产品名称 *" value="${esc(r.product)}"><input data-key="category" aria-label="功能分类" placeholder="功能分类（可空）" value="${esc(r.category)}"><select data-key="stars" aria-label="推荐指数">${[1, 2, 3].map((n) => `<option value="${n}" ${Number(r.stars || 1) === n ? "selected" : ""}>${"★".repeat(n)}</option>`).join("")}</select><button class="icon-button" data-remove-row="${i}" title="移除候选条目">×</button></div><div class="import-content"><label class="field">参数内容 *<textarea data-key="content">${esc(r.content)}</textarea></label><label class="field">参数要求<textarea data-key="requirement">${esc(r.requirement)}</textarea></label></div><div class="invalid-note"></div></div></div>`,
+    )
+    .join("");
+  $("imports")
+    .querySelectorAll("[data-key]")
+    .forEach(
+      (el) =>
+        (el.oninput = () => {
+          state.importRows[
+            Number(el.closest("[data-import-index]").dataset.importIndex)
+          ][el.dataset.key] = el.value;
+          validateImport();
+        }),
+    );
+  $("imports")
+    .querySelectorAll("[data-remove-row]")
+    .forEach(
+      (b) =>
+        (b.onclick = () => {
+          state.importRows.splice(Number(b.dataset.removeRow), 1);
+          renderImport();
+        }),
+    );
+  validateImport();
+}
+async function chooseImport() {
+  if (
+    state.importRows.length &&
+    !(await ask("重新选择资料？", "当前尚未入库的候选条目将被替换。", "继续"))
+  )
+    return;
+  await busy($("chooseImport"), "正在本地识别…", async () => {
+    const result = await api.parse();
+    if (result === null) return;
+    if (!result.length)
+      throw Error("未识别到条目，请检查文件是否包含表格或文字。");
+    state.importRows = result.map((r) => ({
+      ...r,
+      stars: Number(r.stars) || 1,
+    }));
+    renderImport();
+    toast(`识别到 ${result.length} 条，请检查产品归属与条款内容`);
+  });
+}
+action("chooseImport", chooseImport);
+action("cancelImport", chooseImport);
+action("applyDefaults", () => {
+  const values = {
+    line: $("defaultLine").value.trim(),
+    product: $("defaultProduct").value.trim(),
+    category: $("defaultCategory").value.trim(),
+  };
+  if (!Object.values(values).some(Boolean))
+    throw Error("请先填写需要统一设置的归属信息");
+  state.importRows.forEach((r) => {
+    for (const [k, v] of Object.entries(values)) if (v) r[k] = v;
+  });
+  renderImport();
+  toast("已应用到全部候选条目");
+});
+action("confirmImport", () =>
+  busy($("confirmImport"), "正在入库…", async () => {
+    if (state.importRows.some((r) => !validImport(r)))
+      throw Error("请补齐必填项");
+    const n = await api.importRows(state.importRows);
+    state.importRows = [];
+    $("importReview").hidden = true;
+    $("importStart").hidden = false;
+    $("doneStep").classList.add("active");
+    $("reviewStep").classList.remove("active");
+    await load();
+    await navigate("library");
+    toast(`已导入 ${n} 条参数`);
+  }),
+);
+function exportScope() {
+  return state.selected.size
+    ? [...state.selected]
+    : state.rows.map((r) => r.id);
+}
+function share(ids, label) {
+  if (!ids.length) throw Error("当前范围没有可分享的参数");
+  modal(
+    "分享参数库",
+    `<p>${esc(label)}，共 ${ids.length} 条参数。证明材料会随资料包一同保存，对方无需匹配文件路径。</p><label class="option-row"><input id="shareFiles" type="checkbox" checked>包含证明材料</label><label class="option-row"><input id="shareNotes" type="checkbox">包含内部备注</label><label class="option-row"><input id="shareStars" type="checkbox" checked>包含推荐指数</label><div class="modal-actions"><button id="confirmExport" class="button primary">导出 .ebid 资料包</button></div>`,
+  );
+  action("confirmExport", () =>
+    busy($("confirmExport"), "正在打包…", async () => {
+      if (
+        await api.export(ids, {
+          attachments: $("shareFiles").checked,
+          notes: $("shareNotes").checked,
+          stars: $("shareStars").checked,
+        })
+      ) {
+        closeModal();
+        toast("资料包已保存");
+      }
+    }),
+  );
+}
+action("export", () =>
+  share(
+    exportScope(),
+    state.selected.size ? "分享勾选条目" : "分享当前筛选结果",
+  ),
+);
+action("shareAll", () =>
+  share(
+    state.all.filter((r) => !r.deleted).map((r) => r.id),
+    "分享全部有效参数",
+  ),
+);
+action("excel", async () => {
+  const scope = exportScope();
+  if (!scope.length) throw Error("没有可导出的条目");
+  if (await api.excel(scope)) toast("Excel 已导出");
+});
+action("backup", () =>
+  busy($("backup"), "正在备份…", async () => {
+    if (await api.backup()) toast("完整备份已保存");
+  }),
+);
+action("restoreBackup", async () => {
+  if (
+    !(await ask(
+      "从完整备份恢复？",
+      "将替换当前参数库、附件关联、生成任务与模板。恢复前自动备份当前资料。",
+      "选择备份文件",
+    ))
+  )
+    return;
+  if (await api.restoreBackup()) {
+    state.selected.clear();
+    state.docRows = [];
+    state.taskId = null;
+    state.docDirty = false;
+    await load();
+    updateDocCount();
+    toast("完整备份已恢复");
+  }
+});
+action("merge", async () => {
+  const summary = await api.inspectPackage();
+  if (!summary) return;
+  modal(
+    "导入资料包",
+    `<p>包含 ${summary.total} 条参数，其中 ${summary.existing} 条编号与本地相同。导入前会自动备份。</p><p>仅新增：保留本地已有版本。<br>采用导入版本：替换相同编号的本地条目。</p><div class="modal-actions"><button id="mergeNew" class="button primary">仅新增</button><button id="mergeReplace" class="button">采用导入版本</button></div>`,
+  );
+  for (const [id, mode] of [
+    ["mergeNew", "new"],
+    ["mergeReplace", "replace"],
+  ])
+    action(id, async () => {
+      if (
+        mode === "replace" &&
+        summary.existing &&
+        !(await ask(
+          "替换本地版本？",
+          `将替换 ${summary.existing} 条已有参数，导入前会自动备份。`,
+          "确认替换",
+        ))
+      )
+        return;
+      await api.mergePackage(mode);
+      closeModal();
+      await load();
+      toast("资料包已导入");
+    });
+});
+action("update", () =>
+  busy($("update"), "正在检查…", async () => {
+    const result = await api.checkUpdate();
+    if (!result.available) {
+      $("updateStatus").textContent = "当前已是最新版本";
+      return toast("当前已是最新版本");
+    }
+    if (
+      await ask(
+        "发现新版本",
+        `版本 ${result.version} 可用。是否下载更新？`,
+        "下载更新",
+      )
+    ) {
+      await api.downloadUpdate();
+      if (
+        await ask(
+          "更新已下载",
+          "请先保存正在编辑的内容，然后重启安装。",
+          "重启安装",
+        )
+      )
+        await api.installUpdate();
+    }
+  }),
+);
+document.addEventListener("keydown", (e) => {
+  if (
+    (e.ctrlKey || e.metaKey) &&
+    e.key.toLowerCase() === "k" &&
+    $("modal").open === false &&
+    $("detail").hidden
+  ) {
+    e.preventDefault();
+    run(async () => {
+      await navigate("library");
+      $("search").focus();
+    });
+  }
+  if (e.key === "Escape" && !$("detail").hidden && !$("modal").open) {
+    e.preventDefault();
+    run(closeEditor);
+  }
+});
+window.addEventListener("beforeunload", (e) => {
+  if (state.drawerDirty || state.docDirty || state.importRows.length) {
+    e.preventDefault();
+    e.returnValue = "";
+    run(async () => {
+      if (
+        await ask(
+          "退出 EazyBidding？",
+          "存在未保存的编辑、文档或导入候选内容，退出将丢失这些修改。",
+          "放弃并退出",
+        )
+      ) {
+        state.drawerDirty = false;
+        state.docDirty = false;
+        state.importRows = [];
+        window.close();
+      }
+    });
+  }
+});
+async function init() {
+  $("version").textContent = "v" + (await api.version());
+  await load();
+}
+run(init);

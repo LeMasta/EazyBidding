@@ -1,1 +1,325 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'"><title>EazyBidding</title><link rel="stylesheet" href="style.css"></head><body><aside><div class="brand">Eazy<span>Bidding</span></div><p class="sub">本地招标参数工作台</p><button id="library" class="nav">▤ 参数库</button><button id="previewNav" class="nav">▧ 文档生成 <b id="count">0</b></button><button id="tasks" class="nav">◷ 已保存任务</button><button id="recycle" class="nav">♧ 回收站</button><h4>产品目录</h4><div id="tree"></div><footer>● 业务资料仅存本地<br><small id="version"></small></footer></aside><main><header><div><h1 id="heading">参数库</h1><p>维护产品能力，快速组合标准化招标文档</p></div><div><button id="backup">完整备份</button><button id="restoreBackup">恢复备份</button><button id="merge">导入资料包</button><button id="update">检查更新</button></div></header><section id="libraryView"><div class="toolbar"><button id="new" class="primary">＋ 新增参数</button><button id="import">导入 Word / Excel</button><button id="export">分享参数库</button><button id="excel">导出 Excel</button><span id="stats"></span></div><div class="filters"><input id="search" placeholder="模糊搜索参数、要求、备注… 多关键词以空格分隔"><select id="line"><option value="">全部产品线</option></select><select id="product"><option value="">全部产品</option></select><select id="category"><option value="">全部功能分类</option></select><select id="level"><option value="">全部参数级别</option></select><select id="stars"><option value="">全部推荐指数</option><option value="3">★★★</option><option value="2">★★</option><option value="1">★</option></select><button id="clear">清空</button></div><div class="selection"><span id="selected">已选 0 条</span><button id="addToDoc">加入生成清单</button><button id="batch">批量修改 / 移动</button><button id="trash">移至回收站</button><button id="restore">恢复选中</button></div><div class="workspace"><div class="tablewrap"><table><thead><tr><th><input type="checkbox" id="all"></th><th>序号</th><th>产品 / 分类</th><th>参数内容</th><th>推荐</th><th>附件</th></tr></thead><tbody id="rows"></tbody></table><div id="empty">暂无参数，新增或导入资料开始使用。</div></div><section id="detail"><h2>条目详情</h2><p class="muted">点击参数查看详情和证明材料</p></section></div></section><section id="previewView" hidden><div class="toolbar"><input id="title" placeholder="文档标题" value="招标技术参数"><button id="saveTask">保存任务</button><button id="template">设置 Word 模板</button><label><input id="custom" type="checkbox">使用自定义模板</label><button id="word" class="primary">导出 Word</button></div><p class="hint">此处修改仅用于本次文档，不修改参数库。用上下按钮调整顺序。</p><div id="previewRows"></div></section><div id="message" role="status"></div></main><dialog id="modal"><div id="modalBody"></div><button id="closeModal">关闭</button></dialog><script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'"
+    />
+    <title>EazyBidding</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="brand">
+        <b>E</b>
+        <div>EazyBidding<small>招标参数工作台</small></div>
+      </div>
+      <div class="nav-label">工作空间</div>
+      <nav>
+        <button id="library" class="nav active" data-view="library">
+          ▤<span>参数库</span><small id="libraryCount">0</small></button
+        ><button id="importNav" class="nav" data-view="import">
+          ↥<span>导入中心</span></button
+        ><button id="previewNav" class="nav" data-view="preview">
+          ▧<span>文档工作台</span><small id="count">0</small>
+        </button>
+      </nav>
+      <div class="directory-heading">
+        <span class="nav-label">产品目录</span
+        ><button id="resetTree" class="icon-button" title="查看全部产品">
+          ↺
+        </button>
+      </div>
+      <div id="tree" class="tree"></div>
+      <div class="sidebar-bottom">
+        <button id="recycle" class="nav" data-view="recycle">
+          ♧<span>回收站</span></button
+        ><button id="dataNav" class="nav" data-view="data">
+          ⚙<span>数据与备份</span>
+        </button>
+        <div class="local-status">
+          <i></i>
+          <div>
+            本地资料库<small>业务资料不上传 · <span id="version"></span></small>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <main>
+      <div class="topbar">
+        <span
+          >EazyBidding <span class="slash">/</span
+          ><span id="breadcrumb">参数库</span></span
+        ><span class="privacy">● 本地工作模式</span>
+      </div>
+      <header>
+        <div>
+          <div id="eyebrow" class="eyebrow">PARAMETER LIBRARY</div>
+          <h1 id="heading">参数库</h1>
+          <p id="subtitle">
+            集中维护产品参数，将可靠的产品能力转化为标准化文档。
+          </p>
+        </div>
+        <div id="headerActions" class="inline">
+          <button id="import" class="button">导入资料</button
+          ><button id="new" class="button primary">＋ 新增参数</button>
+        </div>
+      </header>
+      <section id="libraryView" class="view">
+        <div class="metrics" id="metrics">
+          <div class="metric">
+            <span>参数总数</span><strong id="metricRows">0</strong
+            ><small>可检索、可组合的参数条目</small>
+          </div>
+          <div class="metric">
+            <span>产品覆盖</span><strong id="metricProducts">0</strong
+            ><small id="metricLines"></small>
+          </div>
+          <div class="metric">
+            <span>证明材料</span><strong id="metricFiles">0</strong
+            ><small>与条目关联的本地附件</small>
+          </div>
+          <div class="metric accent">
+            <span>文档生成清单</span><strong id="metricDoc">0</strong
+            ><button id="openDoc" class="text-button">前往文档工作台 →</button>
+          </div>
+        </div>
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 id="listHeading">全部参数</h2>
+              <span id="stats" class="muted"></span>
+            </div>
+            <div class="inline">
+              <button id="export" class="button small">分享参数库</button
+              ><button id="excel" class="button small">导出 Excel</button>
+            </div>
+          </div>
+          <div class="filter-area">
+            <div class="search-row">
+              <div class="search-box">
+                <span>⌕</span
+                ><input
+                  id="search"
+                  aria-label="搜索参数"
+                  placeholder="搜索参数内容、要求、备注…"
+                /><kbd>Ctrl K</kbd>
+              </div>
+              <select id="sort" aria-label="排序">
+                <option value="updated">最近更新</option>
+                <option value="stars">推荐指数优先</option>
+                <option value="product">按产品排序</option>
+              </select>
+            </div>
+            <div class="filter-row">
+              <select id="line" aria-label="产品线"></select
+              ><select id="product" aria-label="产品"></select
+              ><select id="category" aria-label="功能分类"></select
+              ><select id="level" aria-label="参数级别"></select
+              ><select id="stars" aria-label="推荐指数">
+                <option value="">全部推荐指数</option>
+                <option value="3">★★★ 三星</option>
+                <option value="2">★★ 二星</option>
+                <option value="1">★ 一星</option></select
+              ><button id="clear" class="text-button">重置筛选</button>
+            </div>
+          </div>
+          <div id="selectionBar" class="selection-bar" hidden>
+            <span id="selected"></span
+            ><button id="unselect" class="text-button">取消选择</button>
+            <div class="spacer"></div>
+            <button id="addToDoc" class="button primary small">
+              ＋ 加入文档清单</button
+            ><button id="batch" class="button small">批量修改</button
+            ><button id="trash" class="button small danger">移入回收站</button
+            ><button id="restore" class="button small">恢复参数</button>
+          </div>
+          <div class="tablewrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="check-col">
+                    <input type="checkbox" id="all" aria-label="选择当前页" />
+                  </th>
+                  <th class="number-col">序号</th>
+                  <th class="product-col">产品 / 功能分类</th>
+                  <th>参数内容</th>
+                  <th class="star-col">推荐指数</th>
+                  <th class="file-col">材料</th>
+                  <th class="action-col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div id="empty" class="empty-state"></div>
+          <div class="table-footer">
+            <span id="tableHint">勾选条目可批量维护或加入文档清单</span>
+            <div class="inline">
+              <span id="pageInfo"></span
+              ><button id="prevPage" class="button small">上一页</button
+              ><button id="nextPage" class="button small">下一页</button>
+            </div>
+          </div>
+        </section>
+      </section>
+      <section id="importView" class="view" hidden>
+        <div class="steps">
+          <div class="step active">
+            <b>1</b><span>选择资料<small>Word / Excel 本地解析</small></span>
+          </div>
+          <div class="step" id="reviewStep">
+            <b>2</b><span>校正条目<small>检查产品与参数内容</small></span>
+          </div>
+          <div class="step" id="doneStep">
+            <b>3</b><span>确认入库<small>保存到本地参数库</small></span>
+          </div>
+        </div>
+        <section id="importStart" class="panel upload-panel">
+          <div class="upload-symbol">↥</div>
+          <h2>把已有资料整理为参数条目</h2>
+          <p>选择 Word 或 Excel，软件在本地识别内容。确认前不会写入参数库。</p>
+          <button id="chooseImport" class="button primary">
+            选择 Word / Excel 文件</button
+          ><small>支持 .docx、.xlsx · 旧版文件请先另存为新格式</small>
+          <div class="import-notes">
+            <div>
+              <b>01 自动识别</b>
+              <p>识别表头和技术条款，形成候选条目。</p>
+            </div>
+            <div>
+              <b>02 集中校正</b>
+              <p>统一指定产品，修正内容，移除无关条目。</p>
+            </div>
+            <div>
+              <b>03 确认保存</b>
+              <p>检查缺失项，确认后再写入资料库。</p>
+            </div>
+          </div>
+        </section>
+        <section id="importReview" class="panel" hidden>
+          <div class="panel-header">
+            <div>
+              <h2>校正候选条目</h2>
+              <span id="importSummary" class="muted"></span>
+            </div>
+            <button id="cancelImport" class="button small">重新选择文件</button>
+          </div>
+          <div class="bulk-defaults">
+            <span>统一归属</span
+            ><input id="defaultLine" placeholder="产品线（可空）" /><input
+              id="defaultProduct"
+              placeholder="产品名称"
+            /><input
+              id="defaultCategory"
+              placeholder="功能分类（可空）"
+            /><button id="applyDefaults" class="button">应用到全部</button>
+          </div>
+          <div id="imports"></div>
+          <div class="review-footer">
+            <span id="importValidation"></span
+            ><button id="confirmImport" class="button primary">确认入库</button>
+          </div>
+        </section>
+      </section>
+      <section id="previewView" class="view" hidden>
+        <div class="document-layout">
+          <section>
+            <div class="panel doc-settings">
+              <label class="field-label" for="title">文档名称</label
+              ><input
+                id="title"
+                value="招标技术参数"
+                placeholder="输入项目或文档名称"
+              />
+              <div class="template-row">
+                <div>
+                  <span class="field-label">输出模板</span
+                  ><select id="custom">
+                    <option value="default">标准参数表</option>
+                    <option value="custom">我的 Word 模板</option>
+                  </select>
+                </div>
+                <button id="template" class="button small">导入模板</button>
+              </div>
+              <p class="muted">下方修改仅用于本次文档，不改变参数库原文。</p>
+            </div>
+            <div id="previewRows"></div>
+          </section>
+          <aside class="document-sidebar">
+            <section class="panel">
+              <h2>文档清单</h2>
+              <div class="doc-number">
+                <strong id="docTotal">0</strong><span>条参数</span>
+              </div>
+              <p id="docProducts" class="muted"></p>
+              <button id="backToLibrary" class="button full">
+                ＋ 从参数库添加</button
+              ><button id="saveTask" class="button full">保存任务</button
+              ><button id="word" class="button primary full">
+                导出 Word 文档 →</button
+              ><button id="newTask" class="text-button full">
+                新建空白任务
+              </button>
+            </section>
+            <section class="panel">
+              <div class="panel-header">
+                <h2>已保存任务</h2>
+                <button id="refreshTasks" class="text-button">刷新</button>
+              </div>
+              <div id="taskList"></div>
+            </section>
+          </aside>
+        </div>
+      </section>
+      <section id="dataView" class="view" hidden>
+        <div class="data-grid">
+          <section class="panel data-card">
+            <div class="card-icon">↗</div>
+            <h2>分享参数库</h2>
+            <p>将参数与证明材料打包给他人。接收方导入即可使用。</p>
+            <button id="shareAll" class="button">导出完整参数库</button
+            ><button id="merge" class="button">导入他人资料包</button
+            ><small>分享包为 .ebid 格式，当前不加密。</small>
+          </section>
+          <section class="panel data-card">
+            <div class="card-icon">◫</div>
+            <h2>备份与恢复</h2>
+            <p>完整保存参数、附件、生成任务和模板，便于迁移和恢复。</p>
+            <button id="backup" class="button primary">创建完整备份</button
+            ><button id="restoreBackup" class="button">从备份恢复</button
+            ><small>恢复将替换当前资料，操作前会自动备份。</small>
+          </section>
+          <section class="panel data-card">
+            <div class="card-icon">⟳</div>
+            <h2>软件更新</h2>
+            <p>业务资料始终保存在本地。仅检查与下载软件更新需要联网。</p>
+            <button id="update" class="button">检查新版本</button
+            ><small id="updateStatus">更新源尚待正式发布配置。</small>
+          </section>
+        </div>
+      </section>
+      <div id="message" role="status" aria-live="polite"></div>
+    </main>
+    <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+    <section
+      id="detail"
+      class="drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="参数编辑"
+      hidden
+    ></section>
+    <dialog id="modal">
+      <div class="modal-top">
+        <span id="modalTitle"></span
+        ><button id="closeModal" class="icon-button" aria-label="关闭">
+          ×
+        </button>
+      </div>
+      <div id="modalBody"></div>
+    </dialog>
+    <script src="app.js"></script>
+  </body>
+</html>

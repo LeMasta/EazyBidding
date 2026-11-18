@@ -1,16 +1,307 @@
-const {app,BrowserWindow,ipcMain,dialog,shell,session}=require('electron');const path=require('node:path');const fs=require('node:fs');const {Store}=require('./store.cjs');const packages=require('./packages.cjs');const {parse}=require('./import.cjs');
-let store,win;const handles={};function handle(name,fn){handles[name]=fn;ipcMain.handle(name,async(e,...args)=>{if(e.sender!==win.webContents)throw Error('拒绝访问');try{return {ok:true,value:await fn(...args)};}catch(error){return {ok:false,error:error.message};}});}
-async function savePath(name,ext){return (await dialog.showSaveDialog(win,{defaultPath:name,filters:[{name:ext,extensions:[ext]}]})).filePath;}
-app.whenReady().then(()=>{store=new Store(path.join(app.getPath('userData'),'library'));session.defaultSession.webRequest.onBeforeRequest((details,cb)=>cb({cancel:/^https?:/i.test(details.url)}));win=new BrowserWindow({width:1460,height:920,minWidth:1050,minHeight:700,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());win.loadFile(path.join(__dirname,'../ui/index.html'));
-handle('list',(q,f,deleted)=>store.search(q,f,deleted));handle('save',r=>store.save(r));handle('batch',(ids,c)=>store.batch(ids,c));handle('trash',(ids,d)=>store.trash(ids,d));handle('catalog',()=>store.data.rows.filter(r=>!r.deleted).map(r=>({line:r.line,product:r.product,category:r.category})));handle('version',()=>require('../package.json').version);
-handle('addFiles',async id=>{const r=await dialog.showOpenDialog(win,{properties:['openFile','multiSelections']});if(!r.canceled)for(const p of r.filePaths)store.addAttachment(id,p);});handle('removeFile',(id,aid)=>store.removeAttachment(id,aid));handle('openFile',async(id,aid)=>{const {file}=store.attachment(id,aid);const error=await shell.openPath(file);if(error)throw Error(error);});handle('image',(id,aid)=>{const {file}=store.attachment(id,aid);const ext=path.extname(file).toLowerCase();const type={'.png':'png','.jpg':'jpeg','.jpeg':'jpeg','.gif':'gif','.webp':'webp'}[ext];if(!type)return null;if(fs.statSync(file).size>25*1024*1024)throw Error('图片过大，请用本地程序查看');return 'data:image/'+type+';base64,'+fs.readFileSync(file).toString('base64');});
-handle('parse',async()=>{const r=await dialog.showOpenDialog(win,{filters:[{name:'Word / Excel',extensions:['docx','xlsx']}],properties:['openFile']});return r.canceled?null:parse(r.filePaths[0]);});handle('importRows',rows=>{const valid=rows.map(r=>require('./store.cjs').clean(r));const before=structuredClone(store.data);try{for(const r of valid)store.save(r);}catch(e){store.data=before;store.flush();throw e;}return valid.length;});
-handle('export',async(ids,options)=>{const file=await savePath('EazyBidding-参数库.ebid','ebid');if(file)packages.pack(store,file,ids,options);return !!file;});handle('backup',async()=>{const file=await savePath('EazyBidding-完整备份.ebid','ebid');if(file)packages.pack(store,file);return !!file;});let pending;
-handle('inspectPackage',async()=>{const r=await dialog.showOpenDialog(win,{filters:[{name:'EazyBidding 资料包',extensions:['ebid']}],properties:['openFile']});if(r.canceled)return null;const {data}=packages.read(r.filePaths[0]);pending=r.filePaths[0];return {total:data.rows.length,existing:data.rows.filter(r=>store.data.rows.some(x=>x.id===r.id)).length};});handle('mergePackage',mode=>{if(!pending)throw Error('请先选择资料包');packages.pack(store,path.join(store.dir,'before-import.ebid'));const n=packages.merge(store,pending,mode);pending=null;return n;});
-handle('restoreBackup',async()=>{const r=await dialog.showOpenDialog(win,{filters:[{name:'完整备份',extensions:['ebid']}],properties:['openFile']});if(r.canceled)return false;packages.read(r.filePaths[0]);packages.pack(store,path.join(store.dir,'before-restore.ebid'));packages.restore(store,r.filePaths[0]);return true;});
-handle('tasks',()=>store.data.tasks);handle('saveTask',task=>{const t={...task,id:task.id||require('node:crypto').randomUUID()};const i=store.data.tasks.findIndex(x=>x.id===t.id);if(i<0)store.data.tasks.push(t);else store.data.tasks[i]=t;store.flush();return t;});
-handle('excel',async ids=>{const file=await savePath('参数库.xlsx','xlsx');if(!file)return;const Excel=require('exceljs');const w=new Excel.Workbook();const s=w.addWorksheet('参数库');s.addRow(['序号','产品线','产品','功能分类','参数级别','参数内容','参数要求','推荐指数','备注']);store.data.rows.filter(r=>ids.includes(r.id)).forEach((r,i)=>s.addRow([i+1,r.line,r.product,r.category,r.level,r.content,r.requirement,r.stars,r.notes]));s.columns.forEach(c=>c.width=24);await w.xlsx.writeFile(file);});
-handle('word',async task=>{const file=await savePath((task.title||'招标参数')+'.docx','docx');if(!file)return;const template=path.join(store.dir,'template.docx');if(task.custom&&fs.existsSync(template)){const PizZip=require('pizzip');const Docxtemplater=require('docxtemplater');const doc=new Docxtemplater(new PizZip(fs.readFileSync(template)),{paragraphLoop:true,linebreaks:true});doc.render({title:task.title,rows:task.rows.map((r,i)=>({...r,no:i+1}))});fs.writeFileSync(file,doc.getZip().generate({type:'nodebuffer'}));}else{const {Document,Packer,Paragraph,Table,TableRow,TableCell,WidthType}=require('docx');const cell=text=>new TableCell({children:[new Paragraph(String(text||''))]});const doc=new Document({sections:[{children:[new Paragraph({text:task.title||'招标技术参数',heading:'Heading1'}),new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:[new TableRow({children:['序号','产品','参数内容','参数要求'].map(cell)}),...task.rows.map((r,i)=>new TableRow({children:[i+1,r.product,r.content,r.requirement].map(cell)}))]})]}]});fs.writeFileSync(file,await Packer.toBuffer(doc));}return true;});
-handle('template',async()=>{const r=await dialog.showOpenDialog(win,{filters:[{name:'Word 模板',extensions:['docx']}],properties:['openFile']});if(!r.canceled)fs.copyFileSync(r.filePaths[0],path.join(store.dir,'template.docx'));return !r.canceled;});
-let updateReady=false;handle('checkUpdate',async()=>{if(!app.isPackaged)throw Error('开发模式不检查更新；安装版连接 GitHub Release');const {autoUpdater}=require('electron-updater');autoUpdater.autoDownload=false;autoUpdater.autoInstallOnAppQuit=false;autoUpdater.on('error',()=>{});const result=await autoUpdater.checkForUpdates();return {available:!!result&&result.updateInfo.version!==app.getVersion(),version:result?.updateInfo.version};});handle('downloadUpdate',async()=>{const {autoUpdater}=require('electron-updater');await autoUpdater.downloadUpdate();updateReady=true;return true;});handle('installUpdate',()=>{if(!updateReady)throw Error('请先下载更新');packages.pack(store,path.join(store.dir,'before-update.ebid'));require('electron-updater').autoUpdater.quitAndInstall();});
-});app.on('window-all-closed',()=>app.quit());
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  dialog,
+  shell,
+  session,
+} = require("electron");
+const path = require("node:path");
+const fs = require("node:fs");
+const { Store } = require("./store.cjs");
+const packages = require("./packages.cjs");
+const { parse } = require("./import.cjs");
+let store, win;
+const handles = {};
+function handle(name, fn) {
+  handles[name] = fn;
+  ipcMain.handle(name, async (e, ...args) => {
+    if (e.sender !== win.webContents) throw Error("拒绝访问");
+    try {
+      return { ok: true, value: await fn(...args) };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+}
+async function savePath(name, ext) {
+  return (
+    await dialog.showSaveDialog(win, {
+      defaultPath: name,
+      filters: [{ name: ext, extensions: [ext] }],
+    })
+  ).filePath;
+}
+app.whenReady().then(() => {
+  store = new Store(path.join(app.getPath("userData"), "library"));
+  session.defaultSession.webRequest.onBeforeRequest((details, cb) =>
+    cb({ cancel: /^https?:/i.test(details.url) }),
+  );
+  win = new BrowserWindow({
+    width: 1460,
+    height: 920,
+    minWidth: 1050,
+    minHeight: 700,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.loadFile(path.join(__dirname, "../ui/index.html"));
+  handle("list", (q, f, deleted) => store.search(q, f, deleted));
+  handle("save", (r) => store.save(r));
+  handle("batch", (ids, c) => store.batch(ids, c));
+  handle("trash", (ids, d) => store.trash(ids, d));
+  handle("catalog", () =>
+    store.data.rows
+      .filter((r) => !r.deleted)
+      .map((r) => ({ line: r.line, product: r.product, category: r.category })),
+  );
+  handle("version", () => require("../package.json").version);
+  handle("addFiles", async (id) => {
+    const r = await dialog.showOpenDialog(win, {
+      properties: ["openFile", "multiSelections"],
+    });
+    if (!r.canceled) for (const p of r.filePaths) store.addAttachment(id, p);
+  });
+  handle("removeFile", (id, aid) => store.removeAttachment(id, aid));
+  handle("openFile", async (id, aid) => {
+    const { file } = store.attachment(id, aid);
+    const error = await shell.openPath(file);
+    if (error) throw Error(error);
+  });
+  handle("image", (id, aid) => {
+    const { file } = store.attachment(id, aid);
+    const ext = path.extname(file).toLowerCase();
+    const type = {
+      ".png": "png",
+      ".jpg": "jpeg",
+      ".jpeg": "jpeg",
+      ".gif": "gif",
+      ".webp": "webp",
+    }[ext];
+    if (!type) return null;
+    if (fs.statSync(file).size > 25 * 1024 * 1024)
+      throw Error("图片过大，请用本地程序查看");
+    return (
+      "data:image/" +
+      type +
+      ";base64," +
+      fs.readFileSync(file).toString("base64")
+    );
+  });
+  handle("parse", async () => {
+    const r = await dialog.showOpenDialog(win, {
+      filters: [{ name: "Word / Excel", extensions: ["docx", "xlsx"] }],
+      properties: ["openFile"],
+    });
+    return r.canceled ? null : parse(r.filePaths[0]);
+  });
+  handle("importRows", (rows) => {
+    const valid = rows.map((r) => require("./store.cjs").clean(r));
+    const before = structuredClone(store.data);
+    try {
+      for (const r of valid) store.save(r);
+    } catch (e) {
+      store.data = before;
+      store.flush();
+      throw e;
+    }
+    return valid.length;
+  });
+  handle("export", async (ids, options) => {
+    const file = await savePath("EazyBidding-参数库.ebid", "ebid");
+    if (file) packages.pack(store, file, ids, options);
+    return !!file;
+  });
+  handle("backup", async () => {
+    const file = await savePath("EazyBidding-完整备份.ebid", "ebid");
+    if (file) packages.pack(store, file);
+    return !!file;
+  });
+  let pending;
+  handle("inspectPackage", async () => {
+    const r = await dialog.showOpenDialog(win, {
+      filters: [{ name: "EazyBidding 资料包", extensions: ["ebid"] }],
+      properties: ["openFile"],
+    });
+    if (r.canceled) return null;
+    const { data } = packages.read(r.filePaths[0]);
+    pending = r.filePaths[0];
+    return {
+      total: data.rows.length,
+      existing: data.rows.filter((r) =>
+        store.data.rows.some((x) => x.id === r.id),
+      ).length,
+    };
+  });
+  handle("mergePackage", (mode) => {
+    if (!pending) throw Error("请先选择资料包");
+    packages.pack(store, path.join(store.dir, "before-import.ebid"));
+    const n = packages.merge(store, pending, mode);
+    pending = null;
+    return n;
+  });
+  handle("restoreBackup", async () => {
+    const r = await dialog.showOpenDialog(win, {
+      filters: [{ name: "完整备份", extensions: ["ebid"] }],
+      properties: ["openFile"],
+    });
+    if (r.canceled) return false;
+    packages.read(r.filePaths[0]);
+    packages.pack(store, path.join(store.dir, "before-restore.ebid"));
+    packages.restore(store, r.filePaths[0]);
+    return true;
+  });
+  handle("tasks", () => store.data.tasks);
+  handle("saveTask", (task) => {
+    const t = { ...task, id: task.id || require("node:crypto").randomUUID() };
+    const i = store.data.tasks.findIndex((x) => x.id === t.id);
+    if (i < 0) store.data.tasks.push(t);
+    else store.data.tasks[i] = t;
+    store.flush();
+    return t;
+  });
+  handle("excel", async (ids) => {
+    const file = await savePath("参数库.xlsx", "xlsx");
+    if (!file) return;
+    const Excel = require("exceljs");
+    const w = new Excel.Workbook();
+    const s = w.addWorksheet("参数库");
+    s.addRow([
+      "序号",
+      "产品线",
+      "产品",
+      "功能分类",
+      "参数级别",
+      "参数内容",
+      "参数要求",
+      "推荐指数",
+      "备注",
+    ]);
+    store.data.rows
+      .filter((r) => ids.includes(r.id))
+      .forEach((r, i) =>
+        s.addRow([
+          i + 1,
+          r.line,
+          r.product,
+          r.category,
+          r.level,
+          r.content,
+          r.requirement,
+          r.stars,
+          r.notes,
+        ]),
+      );
+    s.columns.forEach((c) => (c.width = 24));
+    await w.xlsx.writeFile(file);
+    return true;
+  });
+  handle("word", async (task) => {
+    const file = await savePath((task.title || "招标参数") + ".docx", "docx");
+    if (!file) return;
+    const template = path.join(store.dir, "template.docx");
+    if (task.custom && !fs.existsSync(template))
+      throw Error("尚未设置自定义模板，请先导入模板，或选择标准参数表");
+    if (task.custom) {
+      const PizZip = require("pizzip");
+      const Docxtemplater = require("docxtemplater");
+      const doc = new Docxtemplater(new PizZip(fs.readFileSync(template)), {
+        paragraphLoop: true,
+        linebreaks: true,
+      });
+      doc.render({
+        title: task.title,
+        rows: task.rows.map((r, i) => ({ ...r, no: i + 1 })),
+      });
+      fs.writeFileSync(file, doc.getZip().generate({ type: "nodebuffer" }));
+    } else {
+      const {
+        Document,
+        Packer,
+        Paragraph,
+        Table,
+        TableRow,
+        TableCell,
+        WidthType,
+      } = require("docx");
+      const cell = (text) =>
+        new TableCell({ children: [new Paragraph(String(text || ""))] });
+      const doc = new Document({
+        sections: [
+          {
+            children: [
+              new Paragraph({
+                text: task.title || "招标技术参数",
+                heading: "Heading1",
+              }),
+              new Table({
+                width: { size: 100, type: WidthType.PERCENTAGE },
+                rows: [
+                  new TableRow({
+                    children: ["序号", "产品", "参数内容", "参数要求"].map(
+                      cell,
+                    ),
+                  }),
+                  ...task.rows.map(
+                    (r, i) =>
+                      new TableRow({
+                        children: [
+                          i + 1,
+                          r.product,
+                          r.content,
+                          r.requirement,
+                        ].map(cell),
+                      }),
+                  ),
+                ],
+              }),
+            ],
+          },
+        ],
+      });
+      fs.writeFileSync(file, await Packer.toBuffer(doc));
+    }
+    return true;
+  });
+  handle("template", async () => {
+    const r = await dialog.showOpenDialog(win, {
+      filters: [{ name: "Word 模板", extensions: ["docx"] }],
+      properties: ["openFile"],
+    });
+    if (!r.canceled)
+      fs.copyFileSync(r.filePaths[0], path.join(store.dir, "template.docx"));
+    return !r.canceled;
+  });
+  let updateReady = false;
+  handle("checkUpdate", async () => {
+    if (!app.isPackaged)
+      throw Error("开发模式不检查更新；安装版连接 GitHub Release");
+    const { autoUpdater } = require("electron-updater");
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.on("error", () => {});
+    const result = await autoUpdater.checkForUpdates();
+    return {
+      available: !!result && result.updateInfo.version !== app.getVersion(),
+      version: result?.updateInfo.version,
+    };
+  });
+  handle("downloadUpdate", async () => {
+    const { autoUpdater } = require("electron-updater");
+    await autoUpdater.downloadUpdate();
+    updateReady = true;
+    return true;
+  });
+  handle("installUpdate", () => {
+    if (!updateReady) throw Error("请先下载更新");
+    packages.pack(store, path.join(store.dir, "before-update.ebid"));
+    require("electron-updater").autoUpdater.quitAndInstall();
+  });
+});
+app.on("window-all-closed", () => app.quit());

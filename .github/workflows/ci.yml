@@ -1,0 +1,31 @@
+name: Validate
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Install desktop runtime
+        run: node node_modules/electron/install.js
+      - name: Desktop workflow smoke
+        shell: pwsh
+        run: |
+          Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+          $process = Start-Process -FilePath '.\node_modules\electron\dist\electron.exe' -ArgumentList 'scripts/smoke.cjs' -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput 'smoke-out.log' -RedirectStandardError 'smoke-error.log'
+          Get-Content smoke-out.log
+          Get-Content smoke-error.log
+          if ($process.ExitCode -ne 0) { exit $process.ExitCode }
+      - run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EazyBidding-Windows
+          path: release/*.exe

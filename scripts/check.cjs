@@ -1,0 +1,1 @@
+const {execFileSync}=require('node:child_process');const fs=require('node:fs');for(const dir of ['electron','ui','scripts'])for(const f of fs.readdirSync(dir))if(/\.(cjs|js)$/.test(f))execFileSync(process.execPath,['--check',dir+'/'+f],{stdio:'inherit'});console.log('JavaScript syntax checks passed');

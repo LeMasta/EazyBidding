@@ -24,6 +24,7 @@
         ><button id="previewNav" class="nav" data-view="preview">
           <span>文档工作台</span><small id="count">0</small>
         </button>
+      <button id="dataNav" class="nav" data-view="data"><span>设置</span></button>
       </nav>
       <div class="management-links"><button id="manageCatalog" class="nav">产品目录管理</button><button id="manageLevels" class="nav">参数级别管理</button></div><div class="directory-heading">
         <span class="nav-label">产品目录</span
@@ -35,9 +36,7 @@
       <div class="sidebar-bottom">
         <button id="recycle" class="nav" data-view="recycle">
           <span>回收站</span></button
-        ><button id="dataNav" class="nav" data-view="data">
-          <span>设置与备份</span>
-        </button>
+        >
         <div class="local-status">
           <i></i>
           <div>
@@ -273,7 +272,20 @@
         </div>
       </section>
       <section id="dataView" class="view" hidden>
-        <div class="data-grid"><section class="panel data-card"><h2>界面缩放</h2><label for="uiZoom">显示比例</label><select id="uiZoom"><option>90%</option><option>100%</option><option>110%</option><option>120%</option><option>130%</option><option>140%</option></select></section>
+        <div class="data-grid">
+          <section class="panel data-card">
+            
+            <h2>软件更新</h2>
+            <p>当前版本 <span id="settingsVersion"></span></p>
+            <p>业务资料始终保存在本地。仅检查与下载软件更新需要联网。</p>
+            <button id="update" class="button">检查新版本</button
+            ><small id="updateStatus"></small>
+          </section>
+          <section class="panel data-card">
+            <h2>显示</h2>
+            <label for="tableText">参数表字号</label>
+            <select id="tableText"><option value="standard">标准</option><option value="large">较大</option></select>
+          </section>
           <section class="panel data-card">
             <div class="card-icon">↗</div>
             <h2>分享参数库</h2>
@@ -290,13 +302,7 @@
             ><button id="restoreBackup" class="button">从备份恢复</button
             ><small>恢复将替换当前资料，操作前会自动备份。</small>
           </section>
-          <section class="panel data-card">
-            <div class="card-icon">⟳</div>
-            <h2>软件更新</h2>
-            <p>业务资料始终保存在本地。仅检查与下载软件更新需要联网。</p>
-            <button id="update" class="button">检查新版本</button
-            ><small id="updateStatus">更新源尚待正式发布配置。</small>
-          </section>
+
         </div>
       </section>
       <div id="message" role="status" aria-live="polite"></div>

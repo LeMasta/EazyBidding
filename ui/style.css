@@ -1197,3 +1197,20 @@ main > .view:not(#libraryView) { margin: 16px; }
 .catalog-tree button { margin-left: 6px; }
 #catalogEditor input, #catalogEditor textarea { display: block; margin: 8px 0; }
 #libraryView tbody tr[data-id] { cursor: default; }
+
+/* Keep navigation reachable and size text independently of the layout. */
+body { height: 100dvh; }
+.sidebar { min-height: 0; width: 214px; overflow-y: auto; }
+.sidebar .nav { font-size: 14px; line-height: 1.35; margin: 0; }
+.sidebar nav, .management-links, .directory-heading, .sidebar-bottom { flex-shrink: 0; }
+.sidebar .tree { min-height: 36px; flex: 1 1 0; overflow-y: auto; }
+.sidebar .directory-heading { margin-top: 12px; }
+main { min-width: 0; }
+main > .topbar, main > header { padding-inline: 20px; }
+#libraryView tbody td { font-size: 15px; }
+#libraryView.large-table-text tbody td { font-size: 17px; }
+#dataView .data-grid { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 760px; gap: 12px; }
+#dataView .data-card { padding: 18px 20px; }
+#dataView .card-icon { display: none; }
+#dataView label { margin-right: 10px; }
+#dataView #updateStatus:empty { display: none; }

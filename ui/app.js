@@ -323,7 +323,7 @@ const viewInfo = {
     "组合条目、调整内容，生成适合当前项目的标准化文档。",
   ],
   data: [
-    "数据与备份",
+    "设置",
     "DATA & BACKUP",
     "分享资料、保留备份，让本地参数库安全有序地流转。",
   ],
@@ -1166,17 +1166,16 @@ function manageDirectory(levels = false) {
 }
 action("manageCatalog", () => manageDirectory());
 action("manageLevels", () => manageDirectory(true));
-function applyZoom() {
-  const percent = Number.parseInt($("uiZoom").value, 10);
-  document.documentElement.style.zoom = String(percent / 100);
-  localStorage.setItem("uiZoom", $("uiZoom").value);
+function applyTableText() {
+  const preference = $("tableText").value;
+  $("libraryView").classList.toggle("large-table-text", preference === "large");
+  localStorage.setItem("tableText", preference);
 }
-$("uiZoom").value = localStorage.getItem("uiZoom") || "120%";
-if (!$("uiZoom").value) $("uiZoom").value = "120%";
-$("uiZoom").onchange = applyZoom;
-applyZoom();
+$("tableText").value = localStorage.getItem("tableText") === "large" ? "large" : "standard";
+$("tableText").onchange = applyTableText;
+applyTableText();
 async function init() {
-  $("version").textContent = "v" + (await api.version());
+  $("settingsVersion").textContent = $("version").textContent = "v" + (await api.version());
   await load();
   $("tree").querySelector("button")?.click();
 }

@@ -1162,3 +1162,32 @@ dialog::backdrop {
     width: 40px;
   }
 }
+
+/* Desktop parameter workspace */
+:root {
+  background: #fff;
+  --primary: #245eab;
+  --border: #dce4ee;
+  --muted: #596b80;
+}
+.sidebar { width: 205px; padding: 18px 12px; background: #f4f7fb; }
+.sidebar .brand { margin: 0 6px 14px; }
+.sidebar .nav { min-height: 36px; padding: 7px 10px; border-radius: 4px; }
+.sidebar .nav.active, .tree button.active { background: #deebfc; color: #174f94; }
+.sidebar .nav-label { color: #526479; }
+#findProduct { width: 100%; font-size: 12px; padding: 7px; }
+main { padding: 0; }
+main:has(#libraryView:not([hidden])) > :is(.topbar, header),
+#metrics { display: none; }
+main > .view:not(#libraryView) { margin: 16px; }
+#libraryView .panel { border: 0; border-radius: 0; box-shadow: none; }
+#libraryView .panel-header { padding: 12px 16px; }
+#libraryView .library-toolbar { padding: 8px 16px; }
+#libraryView td { white-space: normal; vertical-align: top; }
+#libraryView .excerpt { display: block; overflow: visible; }
+#libraryView .parameter-group th { background: #eaf0f6; color: #40536a; padding: 7px 12px; }
+#libraryView td:nth-child(2) { width: 43%; }
+#libraryView td:nth-child(3) { width: 21%; }
+#libraryView td:nth-child(n+4) { white-space: nowrap; }
+.drawer { inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(800px, 94vw); max-height: 90vh; border: 1px solid var(--border); border-radius: 8px; }
+.drawer textarea { min-height: 72px; }

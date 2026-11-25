@@ -12,17 +12,17 @@
   <body>
     <aside class="sidebar">
       <div class="brand">
-        <b>E</b>
-        <div>EazyBidding<small>招标参数工作台</small></div>
+
+        <div>EazyBidding</div>
       </div>
       <div class="nav-label">工作空间</div>
       <nav>
         <button id="library" class="nav active" data-view="library">
-          ▤<span>参数库</span><small id="libraryCount">0</small></button
+          <span>参数库</span><small id="libraryCount">0</small></button
         ><button id="importNav" class="nav" data-view="import">
-          ↥<span>导入中心</span></button
+          <span>导入中心</span></button
         ><button id="previewNav" class="nav" data-view="preview">
-          ▧<span>文档工作台</span><small id="count">0</small>
+          <span>文档工作台</span><small id="count">0</small>
         </button>
       </nav>
       <div class="directory-heading">
@@ -31,12 +31,12 @@
           ↺
         </button>
       </div>
-      <div id="tree" class="tree"></div>
+      <input id="findProduct" type="search" aria-label="查找产品线或产品" placeholder="查找产品线或产品"><div id="tree" class="tree"></div>
       <div class="sidebar-bottom">
         <button id="recycle" class="nav" data-view="recycle">
-          ♧<span>回收站</span></button
+          <span>回收站</span></button
         ><button id="dataNav" class="nav" data-view="data">
-          ⚙<span>数据与备份</span>
+          <span>数据与备份</span>
         </button>
         <div class="local-status">
           <i></i>
@@ -93,10 +93,10 @@
             </div>
             <div class="inline">
               <button id="export" class="button small">分享参数库</button
-              ><button id="excel" class="button small">导出 Excel</button>
+              ><button id="excel" class="button small">导出 Excel</button><button id="generate" class="button small" disabled>生成文档</button><button id="new" class="button primary small">新增参数</button>
             </div>
           </div>
-          <div class="filter-area">
+          <div class="filter-area library-toolbar">
             <div class="search-row">
               <div class="search-box">
                 <span>⌕</span
@@ -104,7 +104,7 @@
                   id="search"
                   aria-label="搜索参数"
                   placeholder="搜索参数内容、要求、备注…"
-                /><kbd>Ctrl K</kbd>
+                />
               </div>
               <select id="sort" aria-label="排序">
                 <option value="updated">最近更新</option>
@@ -121,7 +121,7 @@
                 <option value="">全部推荐指数</option>
                 <option value="3">★★★ 三星</option>
                 <option value="2">★★ 二星</option>
-                <option value="1">★ 一星</option></select
+                <option value="1">★ 一星</option><option value="0">零星</option></select
               ><button id="clear" class="text-button">重置筛选</button>
             </div>
           </div>
@@ -142,9 +142,8 @@
                   <th class="check-col">
                     <input type="checkbox" id="all" aria-label="选择当前页" />
                   </th>
-                  <th class="number-col">序号</th>
-                  <th class="product-col">产品 / 功能分类</th>
-                  <th>参数内容</th>
+
+                  <th>参数内容</th><th>参数要求</th><th>参数级别</th>
                   <th class="star-col">推荐指数</th>
                   <th class="file-col">材料</th>
                   <th class="action-col">操作</th>

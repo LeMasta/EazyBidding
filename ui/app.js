@@ -149,20 +149,22 @@ function catalog() {
     0,
   );
   updateDocCount();
-  const groups = unique(live.map((r) => r.line || "未分产品线"));
+  const term = $("findProduct").value.trim().toLowerCase();
+  const directoryRows = live.filter((r) => [r.line, r.product].some((v) => v.toLowerCase().includes(term)));
+  const groups = unique(directoryRows.map((r) => r.line || "未分产品线"));
   $("tree").innerHTML = groups.length
     ? groups
         .map(
           (line) =>
             `<h5>${esc(line)}</h5>` +
             unique(
-              live
+              directoryRows
                 .filter((r) => (r.line || "未分产品线") === line)
                 .map((r) => r.product),
             )
               .map(
                 (product) =>
-                  `<button data-product="${esc(product)}" data-line="${esc(line === "未分产品线" ? "" : line)}" class="${$("product").value === product ? "active" : ""}"><span>▱</span>${esc(product)}<span>${live.filter((r) => r.product === product && (r.line || "未分产品线") === line).length}</span></button>`,
+                  `<button data-product="${esc(product)}" data-line="${esc(line === "未分产品线" ? "" : line)}" class="${$("product").value === product ? "active" : ""}">${esc(product)}<span>${live.filter((r) => r.product === product && (r.line || "未分产品线") === line).length}</span></button>`,
               )
               .join(""),
         )
@@ -174,11 +176,11 @@ function catalog() {
       (b) =>
         (b.onclick = () =>
           run(async () => {
-            await navigate("library");
+            if (!(await navigate("library"))) return;
             $("line").value = b.dataset.line;
             catalog();
             $("product").value = b.dataset.product;
-            $("category").value = "";
+            for (const id of ["search", "category", "level", "stars"]) $(id).value = "";
             state.page = 1;
             catalog();
             await refresh();
@@ -233,14 +235,22 @@ function visibleRows() {
 function renderRows() {
   const rows = visibleRows(),
     deleted = currentDeleted();
-  $("rows").innerHTML = rows
-    .map(
-      (r, i) =>
-        `<tr data-id="${esc(r.id)}" class="${state.selected.has(r.id) ? "selected" : ""}"><td class="check-col"><input type="checkbox" data-select="${esc(r.id)}" aria-label="选择 ${esc(r.product)} 参数" ${state.selected.has(r.id) ? "checked" : ""}></td><td class="muted">${String((state.page - 1) * state.size + i + 1).padStart(2, "0")}</td><td><div class="product-name">${esc(r.product)}</div><div class="product-category">${esc(r.category || "未设置功能分类")}</div></td><td><div class="excerpt">${esc(r.content)}</div>${r.requirement ? `<span class="requirement-hint">要求 · ${esc(r.requirement)}</span>` : ""}</td><td><span class="stars">${"★".repeat(r.stars)}<span class="muted">${"☆".repeat(3 - r.stars)}</span></span></td><td><span class="attachment-count">${r.attachments.length ? "▱ " + r.attachments.length : "—"}</span></td><td class="row-actions"><button data-edit="${esc(r.id)}">${deleted ? "查看" : "编辑"} →</button></td></tr>`,
-    )
-    .join("");
+  const groups = new Map();
+  for (const row of rows) {
+    const heading = $("product").value
+      ? row.category
+      : [row.line, row.product, row.category].filter(Boolean).join(" / ");
+    if (!groups.has(heading)) groups.set(heading, []);
+    groups.get(heading).push(row);
+  }
+  const renderRow = (r) =>
+    `<tr data-id="${esc(r.id)}" class="${state.selected.has(r.id) ? "selected" : ""}"><td class="check-col"><input type="checkbox" data-select="${esc(r.id)}" aria-label="选择 ${esc(r.product)} 参数" ${state.selected.has(r.id) ? "checked" : ""}></td><td><div class="excerpt">${esc(r.content)}</div></td><td>${esc(r.requirement || "—")}</td><td>${esc(r.level || "—")}</td><td><span class="stars">${"★".repeat(r.stars)}<span class="muted">${"☆".repeat(3 - r.stars)}</span></span></td><td><span class="attachment-count">${r.attachments.length ? r.attachments.length + " 份" : "—"}</span></td><td class="row-actions"><button data-edit="${esc(r.id)}">${deleted ? "查看" : "编辑"} →</button></td></tr>`;
+  $("rows").innerHTML = [...groups].map(([heading, items]) =>
+    (heading ? `<tr class="parameter-group"><th colspan="7">${esc(heading)}</th></tr>` : "") +
+    items.map(renderRow).join("")
+  ).join("");
   $("rows")
-    .querySelectorAll("tr")
+    .querySelectorAll("tr[data-id]")
     .forEach(
       (tr) =>
         (tr.onclick = (e) => {
@@ -284,6 +294,8 @@ function renderRows() {
     rows.some((r) => state.selected.has(r.id)) && !$("all").checked;
   for (const id of ["addToDoc", "batch", "trash"]) $(id).hidden = deleted;
   $("restore").hidden = !deleted;
+  $("generate").hidden = $("new").hidden = deleted;
+  $("generate").disabled = !state.selected.size;
 }
 async function resetFilters() {
   for (const k of ["search", "line", "product", "category", "level", "stars"])
@@ -430,7 +442,7 @@ const labels = {
 };
 function field(key, value = "", required = false) {
   const text = ["content", "requirement", "notes"].includes(key);
-  return `<label class="field">${labels[key]} ${required ? '<span class="required">*</span>' : ""}${key === "stars" ? `<select name="stars">${[1, 2, 3].map((n) => `<option value="${n}" ${Number(value) === n ? "selected" : ""}>${"★".repeat(n)} ${n}星</option>`).join("")}</select>` : text ? `<textarea class="${key === "content" ? "content-input" : ""}" name="${key}" ${required ? "required" : ""} placeholder="${key === "requirement" ? "例如：需提供证书或检测报告" : key === "notes" ? "仅供内部维护，不默认写入文档" : "输入完整的技术参数条款"}">${esc(value)}</textarea>` : `<input name="${key}" value="${esc(value)}" ${required ? "required" : ""} list="suggest-${key}" placeholder="${required ? "填写或选择产品名称" : "可选，支持直接输入"}">`}</label>`;
+  return `<label class="field">${labels[key]} ${required ? '<span class="required">*</span>' : ""}${key === "stars" ? `<select name="stars">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${Number(value) === n ? "selected" : ""}>${"★".repeat(n)} ${n}星</option>`).join("")}</select>` : text ? `<textarea class="${key === "content" ? "content-input" : ""}" name="${key}" ${required ? "required" : ""} placeholder="${key === "requirement" ? "例如：需提供证书或检测报告" : key === "notes" ? "仅供内部维护，不默认写入文档" : "输入完整的技术参数条款"}">${esc(value)}</textarea>` : `<input name="${key}" value="${esc(value)}" ${required ? "required" : ""} list="suggest-${key}" placeholder="${required ? "填写或选择产品名称" : "可选，支持直接输入"}">`}</label>`;
 }
 async function closeEditor() {
   if ($("detail").hidden) return true;
@@ -453,13 +465,13 @@ async function openEditor(row) {
     line: $("line").value,
     product: $("product").value,
     category: $("category").value,
-    stars: 1,
+    stars: 0,
   };
   state.current = r;
   state.drawerDirty = false;
   const readonly = currentDeleted() && !!r.id;
   $("detail").innerHTML =
-    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : r.id ? "编辑参数" : "新增参数"}</h2><p class="muted">${readonly ? "恢复后可继续编辑" : "带 * 为必填项，修改后点击保存"}</p></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm"><div class="drawer-body"><section class="form-section"><div class="form-section-title">01 · 产品归属</div><div class="form-grid">${["line", "product", "category", "level"].map((k) => field(k, r[k], k === "product")).join("")}</div></section><section class="form-section"><div class="form-section-title">02 · 参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${field("stars", r.stars)}</div>${field("notes", r.notes)}</section><section class="form-section"><div class="form-section-title">03 · 证明材料</div>${r.id ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : '<div class="attachment-empty">先保存条目，再添加图片、证书或其他证明文件。</div>'}</section></div><div class="drawer-footer">${r.id && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : '<button type="button" id="saveNext" class="button">保存并新增</button><button id="saveEdit" class="button primary">保存参数</button>'}</div></form>`;
+    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : r.id ? "编辑参数" : "新增参数"}</h2><p class="muted">${readonly ? "恢复后可继续编辑" : "带 * 为必填项，修改后点击保存"}</p></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm"><div class="drawer-body"><section class="form-section"><div class="form-section-title">01 · 产品归属</div><div class="form-grid">${["line", "product", "category", "level"].map((k) => field(k, r[k], k === "product")).join("")}</div></section><section class="form-section"><div class="form-section-title">02 · 参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${field("stars", r.stars)}</div>${field("notes", r.notes)}</section><section class="form-section"><div class="form-section-title">03 · 证明材料</div>${r.id ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : '<button type="button" id="saveAndAttach" class="button small">保存参数并添加文件</button>'}</section></div><div class="drawer-footer">${r.id && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : '<button type="button" id="saveNext" class="button">保存并新增</button><button id="saveEdit" class="button primary">保存参数</button>'}</div></form>`;
   for (const k of ["line", "product", "category", "level"]) {
     const list = document.createElement("datalist");
     list.id = "suggest-" + k;
@@ -541,6 +553,22 @@ async function openEditor(row) {
         await openEditor({ ...data, id: undefined });
       });
   }
+  if (!r.id) {
+    action("saveAndAttach", async () => {
+      const form = $("editForm");
+      if (!form.reportValidity()) return;
+      const data = Object.fromEntries(new FormData(form));
+      await busy($("saveAndAttach"), "保存中…", async () => {
+        const saved = await api.save(data);
+        state.drawerDirty = false;
+        await load();
+        await openEditor(state.all.find((item) => item.id === saved.id));
+        await api.addFiles(saved.id);
+        await load();
+        await openEditor(state.all.find((item) => item.id === saved.id));
+      });
+    });
+  }
   if (r.id) {
     renderFiles(r, readonly);
     if (!readonly)
@@ -559,7 +587,7 @@ function renderFiles(row, readonly) {
     ? row.attachments
         .map(
           (a) =>
-            `<div class="attachment"><span>▱</span><button type="button" class="attachment-name" data-file="${esc(a.id)}">${esc(a.name)}</button>${readonly ? "" : `<button type="button" class="icon-button" data-remove="${esc(a.id)}" title="移除附件">×</button>`}</div>`,
+            `<div class="attachment"><button type="button" class="attachment-name" data-file="${esc(a.id)}">${esc(a.name)}</button>${readonly ? "" : `<button type="button" class="icon-button" data-remove="${esc(a.id)}" title="移除附件">×</button>`}</div>`,
         )
         .join("")
     : '<div class="attachment-empty">暂无证明材料，点击“添加文件”关联本地资料。</div>';
@@ -629,7 +657,7 @@ action("batch", () => {
   ids();
   modal(
     "批量修改参数",
-    `<p>已选择 ${state.selected.size} 条。勾选需要修改的字段，再填写新值；未勾选字段不改变。</p><form id="batchForm">${["line", "product", "category", "level", "stars"].map((k) => `<label class="option-row"><input type="checkbox" data-enable="${k}"><span>${labels[k]}</span>${k === "stars" ? '<select name="stars" disabled><option value="1">★</option><option value="2">★★</option><option value="3">★★★</option></select>' : `<input name="${k}" placeholder="${k === "category" ? "留空可清除分类" : "填写新的" + labels[k]}" disabled>`}</label>`).join("")}<div class="modal-actions"><button type="button" id="cancelBatch" class="button">取消</button><button class="button primary">应用修改</button></div></form>`,
+    `<p>已选择 ${state.selected.size} 条。勾选需要修改的字段，再填写新值；未勾选字段不改变。</p><form id="batchForm">${["line", "product", "category", "level", "stars"].map((k) => `<label class="option-row"><input type="checkbox" data-enable="${k}"><span>${labels[k]}</span>${k === "stars" ? '<select name="stars" disabled><option value="0">0 星</option><option value="1">★</option><option value="2">★★</option><option value="3">★★★</option></select>' : `<input name="${k}" placeholder="${k === "category" ? "留空可清除分类" : "填写新的" + labels[k]}" disabled>`}</label>`).join("")}<div class="modal-actions"><button type="button" id="cancelBatch" class="button">取消</button><button class="button primary">应用修改</button></div></form>`,
   );
   action("cancelBatch", closeModal);
   $("batchForm")
@@ -704,7 +732,7 @@ function renderPreview() {
           }),
       );
 }
-action("addToDoc", async () => {
+function addToDocument() {
   const chosen = new Set(ids());
   let n = 0;
   for (const r of state.all.filter((r) => chosen.has(r.id) && !r.deleted))
@@ -721,7 +749,8 @@ action("addToDoc", async () => {
       ? `已加入 ${n} 条参数，可前往文档工作台继续编辑`
       : "所选参数已在文档清单中",
   );
-});
+}
+action("addToDoc", addToDocument);
 function task() {
   if (!state.docRows.length) throw Error("请先从参数库添加条目");
   if (!$("title").value.trim()) throw Error("请填写文档名称");
@@ -851,7 +880,7 @@ function renderImport() {
   $("imports").innerHTML = data
     .map(
       (r, i) =>
-        `<div class="import-item" data-import-index="${i}"><span class="item-num">${i + 1}</span><div><div class="import-fields"><input data-key="line" aria-label="产品线" placeholder="产品线" value="${esc(r.line)}"><input data-key="product" aria-label="产品名称" placeholder="产品名称 *" value="${esc(r.product)}"><input data-key="category" aria-label="功能分类" placeholder="功能分类（可空）" value="${esc(r.category)}"><select data-key="stars" aria-label="推荐指数">${[1, 2, 3].map((n) => `<option value="${n}" ${Number(r.stars || 1) === n ? "selected" : ""}>${"★".repeat(n)}</option>`).join("")}</select><button class="icon-button" data-remove-row="${i}" title="移除候选条目">×</button></div><div class="import-content"><label class="field">参数内容 *<textarea data-key="content">${esc(r.content)}</textarea></label><label class="field">参数要求<textarea data-key="requirement">${esc(r.requirement)}</textarea></label></div><div class="invalid-note"></div></div></div>`,
+        `<div class="import-item" data-import-index="${i}"><span class="item-num">${i + 1}</span><div><div class="import-fields"><input data-key="line" aria-label="产品线" placeholder="产品线" value="${esc(r.line)}"><input data-key="product" aria-label="产品名称" placeholder="产品名称 *" value="${esc(r.product)}"><input data-key="category" aria-label="功能分类" placeholder="功能分类（可空）" value="${esc(r.category)}"><select data-key="stars" aria-label="推荐指数">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${Number(r.stars ?? 1) === n ? "selected" : ""}>${"★".repeat(n)}</option>`).join("")}</select><button class="icon-button" data-remove-row="${i}" title="移除候选条目">×</button></div><div class="import-content"><label class="field">参数内容 *<textarea data-key="content">${esc(r.content)}</textarea></label><label class="field">参数要求<textarea data-key="requirement">${esc(r.requirement)}</textarea></label></div><div class="invalid-note"></div></div></div>`,
     )
     .join("");
   $("imports")
@@ -889,7 +918,7 @@ async function chooseImport() {
       throw Error("未识别到条目，请检查文件是否包含表格或文字。");
     state.importRows = result.map((r) => ({
       ...r,
-      stars: Number(r.stars) || 1,
+      stars: r.stars === "" ? 1 : Number(r.stars ?? 1),
     }));
     renderImport();
     toast(`识别到 ${result.length} 条，请检查产品归属与条款内容`);
@@ -1085,8 +1114,14 @@ window.addEventListener("beforeunload", (e) => {
     });
   }
 });
+$("findProduct").oninput = catalog;
+action("generate", async () => {
+  addToDocument();
+  await navigate("preview");
+});
 async function init() {
   $("version").textContent = "v" + (await api.version());
   await load();
+  $("tree").querySelector("button")?.click();
 }
 run(init);

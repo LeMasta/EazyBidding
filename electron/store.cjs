@@ -2,7 +2,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const fields=['line','product','category','level','content','requirement','stars','notes'];
-function clean(row){const r={}; for(const k of fields) r[k]=k==='stars'?Math.max(1,Math.min(3,Number(row[k])||1)):String(row[k]??'').trim(); if(!r.product||!r.content)throw Error('产品和参数内容不能为空');return r;}
+function clean(row){const r={}; for(const k of fields) r[k]=k==='stars'?Math.max(0,Math.min(3,Math.round(Number(row[k] === "" ? 1 : row[k] ?? 1) || 0))):String(row[k]??'').trim(); if(!r.product||!r.content)throw Error('产品和参数内容不能为空');return r;}
 class Store{
  constructor(dir){this.dir=dir;fs.mkdirSync(path.join(dir,'attachments'),{recursive:true});this.file=path.join(dir,'library.json');this.data=fs.existsSync(this.file)?JSON.parse(fs.readFileSync(this.file,'utf8')):{schema:1,rows:[],tasks:[]};}
  flush(){const tmp=this.file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(this.data,null,2));fs.renameSync(tmp,this.file);}

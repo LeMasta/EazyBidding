@@ -38,6 +38,7 @@ app.whenReady().then(() => {
     cb({ cancel: /^https?:/i.test(details.url) }),
   );
   win = new BrowserWindow({
+    autoHideMenuBar: true,
     width: 1460,
     height: 920,
     minWidth: 1050,
@@ -51,6 +52,7 @@ app.whenReady().then(() => {
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.removeMenu();
   win.loadFile(path.join(__dirname, "../ui/index.html"));
   handle("list", (q, f, deleted) => store.search(q, f, deleted));
   handle("save", (r) => store.save(r));

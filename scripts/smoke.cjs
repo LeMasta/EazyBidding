@@ -22,7 +22,7 @@ app.on("web-contents-created", (_, web) => {
         ];
         for(const r of data)await api.save(r);
         await load();
-        assert($('rows').children.length===6,'列表未显示已保存参数');
+        assert($('rows').querySelectorAll('[data-id]').length===6,'列表未显示已保存参数');
         $('rows').querySelector('[data-select]').click();
         const chosen=[...state.selected][0];
         $('search').value='不存在';await refresh();

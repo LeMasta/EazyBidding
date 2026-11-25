@@ -25,7 +25,7 @@
           <span>文档工作台</span><small id="count">0</small>
         </button>
       </nav>
-      <div class="directory-heading">
+      <div class="management-links"><button id="manageCatalog" class="nav">产品目录管理</button><button id="manageLevels" class="nav">参数级别管理</button></div><div class="directory-heading">
         <span class="nav-label">产品目录</span
         ><button id="resetTree" class="icon-button" title="查看全部产品">
           ↺
@@ -36,7 +36,7 @@
         <button id="recycle" class="nav" data-view="recycle">
           <span>回收站</span></button
         ><button id="dataNav" class="nav" data-view="data">
-          <span>数据与备份</span>
+          <span>设置与备份</span>
         </button>
         <div class="local-status">
           <i></i>
@@ -273,7 +273,7 @@
         </div>
       </section>
       <section id="dataView" class="view" hidden>
-        <div class="data-grid">
+        <div class="data-grid"><section class="panel data-card"><h2>界面缩放</h2><label for="uiZoom">显示比例</label><select id="uiZoom"><option>90%</option><option>100%</option><option>110%</option><option>120%</option><option>130%</option><option>140%</option></select></section>
           <section class="panel data-card">
             <div class="card-icon">↗</div>
             <h2>分享参数库</h2>

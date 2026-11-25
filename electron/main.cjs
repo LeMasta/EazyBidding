@@ -58,11 +58,31 @@ app.whenReady().then(() => {
   handle("save", (r) => store.save(r));
   handle("batch", (ids, c) => store.batch(ids, c));
   handle("trash", (ids, d) => store.trash(ids, d));
-  handle("catalog", () =>
-    store.data.rows
-      .filter((r) => !r.deleted)
-      .map((r) => ({ line: r.line, product: r.product, category: r.category })),
-  );
+  handle("catalog", () => store.data.catalog || []);
+  handle("editCatalog", ({ field, line, product, old, names }) => {
+    if (!["line", "product", "category", "level"].includes(field) ||
+        !Array.isArray(names) || names.some(name => typeof name !== "string" || !name.trim()) ||
+        (old !== undefined && names.length > 1)) throw Error("无效的目录操作");
+    const catalog = store.data.catalog || [];
+    const belongs = row => (field !== "product" || row.line === line) &&
+      (field !== "category" || (row.line === line && row.product === product));
+    const related = old === undefined ? [] : store.data.rows.filter(row => belongs(row) && row[field] === old);
+    const saved = old === undefined ? [] : catalog.filter(row => belongs(row) && row[field] === old);
+    if (!names.length && (related.length || saved.some(row => row.category && field !== "category" || row.product && field === "line")))
+      throw Error("请先迁移引用此项的参数或移除其下级目录");
+    const value = names[0];
+    const next = catalog.filter(row => !saved.includes(row) || value);
+    for (const row of [...saved, ...related]) row[field] = value;
+    if (old === undefined) {
+      for (const name of new Set(names)) next.push({
+        ...(field === "product" || field === "category" ? { line } : {}),
+        ...(field === "category" ? { product } : {}),
+        [field]: name,
+      });
+    }
+    store.data.catalog = next;
+    store.flush();
+  });
   handle("version", () => require("../package.json").version);
   handle("addFiles", async (id) => {
     const r = await dialog.showOpenDialog(win, {

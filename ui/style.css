@@ -1191,3 +1191,9 @@ main > .view:not(#libraryView) { margin: 16px; }
 #libraryView td:nth-child(n+4) { white-space: nowrap; }
 .drawer { inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(800px, 94vw); max-height: 90vh; border: 1px solid var(--border); border-radius: 8px; }
 .drawer textarea { min-height: 72px; }
+
+.management-links { margin: 8px 0; }
+.catalog-tree li { margin: 8px 0; }
+.catalog-tree button { margin-left: 6px; }
+#catalogEditor input, #catalogEditor textarea { display: block; margin: 8px 0; }
+#libraryView tbody tr[data-id] { cursor: default; }

@@ -110,9 +110,11 @@ function options(id, values, label) {
       .join("");
   $(id).value = values.includes(old) ? old : "";
 }
+let catalogEntries = [];
 function catalog() {
   const live = state.all.filter((r) => !r.deleted);
   const source = state.all.filter((r) => !!r.deleted === currentDeleted());
+  if (!currentDeleted()) source.push(...catalogEntries);
   options(
     "line",
     source.map((r) => r.line),
@@ -150,8 +152,8 @@ function catalog() {
   );
   updateDocCount();
   const term = $("findProduct").value.trim().toLowerCase();
-  const directoryRows = live.filter((r) => [r.line, r.product].some((v) => v.toLowerCase().includes(term)));
-  const groups = unique(directoryRows.map((r) => r.line || "未分产品线"));
+  const directoryRows = [...live, ...catalogEntries].filter((r) => [r.line, r.product].some((v) => v?.toLowerCase().includes(term)));
+  const groups = unique(directoryRows.filter(r => r.line !== undefined || r.product).map((r) => r.line || "未分产品线"));
   $("tree").innerHTML = groups.length
     ? groups
         .map(
@@ -198,6 +200,7 @@ async function load() {
       state.all.some((r) => r.id === id && !!r.deleted === currentDeleted()),
     ),
   );
+  catalogEntries = await api.catalog();
   catalog();
   await refresh();
 }
@@ -249,15 +252,9 @@ function renderRows() {
     (heading ? `<tr class="parameter-group"><th colspan="7">${esc(heading)}</th></tr>` : "") +
     items.map(renderRow).join("")
   ).join("");
-  $("rows")
-    .querySelectorAll("tr[data-id]")
-    .forEach(
-      (tr) =>
-        (tr.onclick = (e) => {
-          if (e.target.matches("input")) return;
-          run(() => openEditor(state.all.find((r) => r.id === tr.dataset.id)));
-        }),
-    );
+  for (const button of $("rows").querySelectorAll("[data-edit]")) {
+    button.onclick = () => run(() => openEditor(state.all.find(row => row.id === button.dataset.edit)));
+  }
   $("rows")
     .querySelectorAll("[data-select]")
     .forEach(
@@ -476,7 +473,7 @@ async function openEditor(row) {
     const list = document.createElement("datalist");
     list.id = "suggest-" + k;
     list.innerHTML = unique(
-      state.all
+      [...state.all, ...catalogEntries]
         .filter(
           (x) =>
             !x.deleted &&
@@ -496,7 +493,7 @@ async function openEditor(row) {
     if (event.target.name === "product") {
       const product = event.target.value;
       $("suggest-category").innerHTML = unique(
-        state.all
+        [...state.all, ...catalogEntries]
           .filter((x) => !x.deleted && x.product === product)
           .map((x) => x.category),
       )
@@ -1119,6 +1116,65 @@ action("generate", async () => {
   addToDocument();
   await navigate("preview");
 });
+function manageDirectory(levels = false) {
+  const source = [...state.all, ...catalogEntries];
+  const actions = [];
+  function button(label, field, context = {}, old) {
+    actions.push({ field, ...context, old });
+    return `<button class="button small" data-catalog-action="${actions.length - 1}">${esc(label)}</button>`;
+  }
+  function item(name, field, context, children = "") {
+    return `<li><strong>${esc(name || "未分产品线")}</strong>
+      ${name ? button("改名", field, context, name) + button("删除", field, {...context, remove: true}, name) : ""}
+      ${children}</li>`;
+  }
+  const lines = [...new Set(source.map(row => row.line).filter(line => line !== undefined))];
+  const tree = levels
+    ? unique(source.map(row => row.level)).map(level => item(level, "level", {})).join("")
+    : lines.map(line => {
+      const products = source.filter(row => row.line === line);
+      return item(line, "line", {}, button("添加产品", "product", { line }) + "<ul>" +
+        unique(products.map(row => row.product)).map(product =>
+          item(product, "product", { line }, button("添加分类", "category", { line, product }) + "<ul>" +
+            unique(products.filter(row => row.product === product).map(row => row.category))
+              .map(category => item(category, "category", { line, product })).join("") + "</ul>")
+        ).join("") + "</ul>");
+    }).join("");
+  modal(levels ? "参数级别管理" : "产品目录管理",
+    button(levels ? "新增级别" : "新建产品线", levels ? "level" : "line") +
+    '<ul class="catalog-tree">' + tree + '</ul><div id="catalogEditor"></div>');
+  $("modalBody").onclick = event => {
+    const index = event.target.dataset.catalogAction;
+    if (index === undefined) return;
+    const operation = actions[Number(index)];
+    const host = $("catalogEditor");
+    host.innerHTML = `<form><label>${operation.remove ? "确认删除「" + esc(operation.old) + "」" : "名称"}</label>
+      ${operation.remove ? "" : operation.old ? '<input name="names" required value="' + esc(operation.old) + '">' : '<textarea name="names" required placeholder="每行一个名称"></textarea>'}
+      <button class="button primary">确认</button></form>`;
+    host.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      const names = operation.remove ? [] : event.target.elements.names.value.split(/\r?\n/).map(name => name.trim()).filter(Boolean);
+      run(async () => {
+        await api.editCatalog({ ...operation, names });
+        await load();
+        manageDirectory(levels);
+      });
+    };
+    host.scrollIntoView({ block: "nearest" });
+    host.querySelector("input, textarea, button")?.focus();
+  };
+}
+action("manageCatalog", () => manageDirectory());
+action("manageLevels", () => manageDirectory(true));
+function applyZoom() {
+  const percent = Number.parseInt($("uiZoom").value, 10);
+  document.documentElement.style.zoom = String(percent / 100);
+  localStorage.setItem("uiZoom", $("uiZoom").value);
+}
+$("uiZoom").value = localStorage.getItem("uiZoom") || "120%";
+if (!$("uiZoom").value) $("uiZoom").value = "120%";
+$("uiZoom").onchange = applyZoom;
+applyZoom();
 async function init() {
   $("version").textContent = "v" + (await api.version());
   await load();

@@ -37,7 +37,7 @@ app.on("web-contents-created", (_, web) => {
         state.drawerDirty=false;await closeEditor();
         assert((await api.list('',{},false))[0].content===original,'未保存内容污染参数库');
         await openEditor();$('editForm').elements.product.value='测试新增';$('editForm').elements.content.value='新增后保存测试';$('saveEdit').click();await wait(()=>state.all.some(r=>r.product==='测试新增'));
-        assert($('detail').hidden,'保存后编辑器未关闭');
+        await wait(()=>$('detail').hidden);
         const created=state.all.find(r=>r.product==='测试新增');await api.trash([created.id],true);await load();
         await navigate('recycle');assert(state.rows.length===1,'回收站范围错误');await openEditor(created);assert($('editForm').elements.content.disabled,'回收站仍可编辑');await closeEditor();
         await navigate('library');await resetFilters();

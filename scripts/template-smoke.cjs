@@ -7,7 +7,7 @@ const Zip=require("adm-zip");
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"eb019-"));
 app.setPath("userData",root);
 app.commandLine.appendSwitch("force-device-scale-factor", process.env.EB_NARROW ? "1.5" : "1");
-const evidence=path.resolve("release/acceptance-020");
+const evidence=path.resolve("release/acceptance-021");
 fs.mkdirSync(evidence,{recursive:true});
 const source=path.join(root,"source.xlsx");
 const book=new Excel.Workbook();
@@ -25,7 +25,7 @@ app.on("web-contents-created",(_,web)=>{
       const shot=async name=>!process.env.EB_SKIP_SCREENSHOTS && fs.writeFileSync(path.join(evidence,(process.env.EB_NARROW?"150-":"100-")+name+".png"),(await web.capturePage()).toPNG());
       await js(`(async()=>{
         window.wait=async predicate=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(r=>setTimeout(r,30));}throw Error("界面等待超时")};
-        await wait(()=>$("settingsVersion").textContent==="v0.1.10");
+        await wait(()=>$("settingsVersion").textContent==="v0.1.11");
         window.entry=await api.create({line:"网络",product:"防火墙",category:"安全",content:"原参数",notes:"内部",stars:0});
         await api.editCatalog({field:"product",line:"网络",names:["交换机"]});
         await load();
@@ -122,14 +122,13 @@ app.on("web-contents-created",(_,web)=>{
       })()`);
       await js(`(async()=>{ $("previewNav").click();await wait(()=>$("manageWordLayout").getClientRects().length);
         $("manageWordLayout").click();await wait(()=>state.view==="wordDesigner" && $("wordLayoutForm")?.getClientRects().length);
-        const form=$("wordLayoutForm");form.elements.title.value="技术条款模板";form.elements.shade.checked=true;
-        form.elements.orientation.value="landscape";
-        form.elements.repeat.checked=false;
+        const form=$("wordLayoutForm");form.elements.title.value="技术条款模板";form.elements.bodySize.value="15";
+        form.elements.includeRequirements.checked=false;
         form.dispatchEvent(new Event("input"));
-        if(!$("wordLayoutPreview").querySelector(".word-paper.landscape.shaded") ||
-           $("wordLayoutPreview").querySelectorAll("thead").length!==1)throw Error("预览未响应页面设置");
-        form.elements.orientation.value="portrait";
-        form.elements.repeat.checked=true;
+        const paper=$("wordLayoutPreview").querySelector(".tender-paper");
+        if(paper.style.getPropertyValue("--page-size")!=="15" || paper.querySelector(".tender-requirement") ||
+          paper.querySelector("table") || form.elements.shade) throw Error("招标条款预览未应用微调");
+        form.elements.includeRequirements.checked=true;
         form.dispatchEvent(new Event("input"));
         if($("wordPreviewToggle").getClientRects().length) {
           $("wordPreviewToggle").click();
@@ -141,22 +140,25 @@ app.on("web-contents-created",(_,web)=>{
         $("wordPreviewToggle").click();await wait(()=>$("wordLayoutForm").getClientRects().length);
       }})()`);
       await js(`(async()=>{$("wordLayoutForm").querySelector('[value="save"]').click();await wait(()=>state.view==="preview");window.firstLayout=$("custom").value.slice(7);
-        $("manageWordLayout").click();await wait(()=>state.view==="wordDesigner" && $("wordLayoutForm")?.getClientRects().length);const form=$("wordLayoutForm");form.elements.title.value="功能分类模板";form.elements.orientation.value="landscape";
-        form.querySelector('[data-key="category"] input').click();form.querySelector('[value="copy"]').click();await wait(()=>state.view==="preview");window.secondLayout=$("custom").value.slice(7);
+        $("manageWordLayout").click();await wait(()=>state.view==="wordDesigner" && $("wordLayoutForm")?.getClientRects().length);const form=$("wordLayoutForm");form.elements.title.value="紧凑条款模板";form.elements.bodySize.value="10";form.elements.includeRequirements.checked=false;form.querySelector('[value="copy"]').click();await wait(()=>state.view==="preview");window.secondLayout=$("custom").value.slice(7);
       })()`);
-      for(const [name,layout] of [["技术条款","firstLayout"],["功能分类","secondLayout"]]){
+      for(const [name,layout] of [["标准招标参数",""],["技术条款","firstLayout"],["紧凑条款","secondLayout"]]){
         output=path.join(evidence,name+".docx");
         fs.rmSync(output,{force:true});
         await js(`(async()=>{
-          $("custom").value="layout:"+${layout};
+          $("custom").value=${layout ? '"layout:"+'+layout : '"default"'};
           $("title").value="设备要求";
-          state.docRows=Array.from({length:42},(_,i)=>({product:"防火墙",category:"访问控制",content:("要求"+(i+1)+" ").repeat(i%2?100:10),requirement:"提供证明"}));
+          state.docRows=Array.from({length:42},(_,i)=>({product:i<21?"防火墙":"交换机",category:"访问控制",content:("要求"+(i+1)+" ").repeat(i%2?100:10),requirement:"提供证明"}));
           renderPreview();
           $("message").textContent=""; $("word").click();
           await wait(()=>$("message").textContent.includes("Word 文档已导出"));
         })()`);
         const xml=new Zip(output).readAsText("word/document.xml");
-        if(!xml.includes("设备要求") || !xml.includes("w:tblHeader") || xml.includes("功能分类")!==(name==="功能分类"))throw Error("导出模板字段错误");
+        if(!xml.includes("设备要求") || !xml.includes("交换机") || xml.includes("<w:tbl>") ||
+          (xml.match(/<w:numPr>/g)||[]).length!==44 || xml.includes("提供证明")!==(name!=="紧凑条款"))
+          throw Error("招标条款结构不正确");
+        if(name==="标准招标参数" && (!xml.includes('w:left="1701"') || !xml.includes('w:top="1134"')))
+          throw Error("标准模板页边距不匹配");
       }
       await js(`(async()=>{$("saveTask").click();await wait(()=>state.taskId);})()`);
       output=path.join(root,"完整备份.ebid");

@@ -310,14 +310,11 @@ app.whenReady().then(() => {
   });
   handle("wordLayouts", () => ({list:store.data.wordLayouts || [],defaultId:store.data.wordDefault || ""}));
   handle("saveWordLayout", (layout, makeDefault) => {
-    const allowed = ["no","product","category","level","content","requirement","notes","stars","attachments"];
-    if (!layout.name?.trim() || !layout.columns?.length || layout.columns.some(col =>
-      !allowed.includes(col.key) || !col.title?.trim() || !Number.isFinite(col.width) || col.width < 1 || col.width > 100) ||
-      !Number.isFinite(layout.margin) || layout.margin < 1 || layout.margin > 4 ||
-      !Number.isInteger(layout.size) || layout.size < 8 || layout.size > 24) throw Error("请检查模板名称、列和页面设置");
+    const { defaults, settings } = require("../ui/tender-layout.js");
+    if (!layout.name?.trim() || layout.kind !== defaults.kind) throw Error("请输入模板名称");
     const list = store.data.wordLayouts || [];
     if (layout.id && !list.some(item=>item.id===layout.id)) throw Error("模板不存在");
-    const saved = {...layout,id:layout.id || require("node:crypto").randomUUID()};
+    const saved = {...settings(layout),name:layout.name.trim(),id:layout.id || require("node:crypto").randomUUID()};
     store.data.wordLayouts = [...list.filter(item=>item.id!==saved.id),saved];
     if (makeDefault) store.data.wordDefault = saved.id;
     store.flush();
@@ -342,6 +339,13 @@ app.whenReady().then(() => {
       });
       fs.writeFileSync(file, doc.getZip().generate({ type: "nodebuffer" }));
     } else {
+      const config = (store.data.wordLayouts || []).find(item => item.id === task.layoutId);
+      if (task.layoutId && !config) throw Error("输出模板不存在，请重新选择");
+      if (!config || config.kind === "tender-outline") {
+        const { buildTenderDocument } = require("./tender-document.cjs");
+        fs.writeFileSync(file, await buildTenderDocument(task, config));
+        return true;
+      }
       const {
         Document,
         Packer,
@@ -351,12 +355,7 @@ app.whenReady().then(() => {
         TableCell,
         WidthType,
       } = require("docx");
-      const fields = { no:"序号", product:"产品", category:"功能分类", level:"参数级别",
-        content:"参数内容", requirement:"参数要求", notes:"内部备注", stars:"推荐指数", attachments:"证明材料文件名" };
-      const config = (store.data.wordLayouts || []).find(item => item.id === task.layoutId);
-      if (task.layoutId && !config) throw Error("输出模板不存在，请重新选择");
-      const columns = config?.columns || ["no","product","content","requirement"].map((key, i) =>
-        ({ key, title:fields[key], width:[7,18,50,25][i] }));
+      const columns = config.columns;
       const total = columns.reduce((sum, col) => sum + col.width, 0);
       const cell = (text, col, heading = false) => new TableCell({
         width: {size: col.width * 100 / total, type: WidthType.PERCENTAGE},

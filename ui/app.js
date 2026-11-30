@@ -788,72 +788,69 @@ async function loadWordLayouts(select) {
 action("manageWordLayout", async () => {
   await loadWordLayouts($("custom").value);
   const selected = $("custom").value.slice(7);
-  const names = {no:"序号",product:"产品",category:"功能分类",level:"参数级别",content:"参数内容",
-    requirement:"参数要求",notes:"内部备注",stars:"推荐指数",attachments:"证明材料文件名"};
-  const current = wordLayouts.find(item=>item.id===selected);
-  const standard = ["no","product","content","requirement"].map((key,i)=>({key,title:names[key],width:[7,18,50,25][i]}));
-  const columns = current?.columns || standard;
-  const keys = [...columns.map(col=>col.key),...Object.keys(names).filter(key=>!columns.some(col=>col.key===key))];
+  const current = wordLayouts.find(item => item.id === selected && item.kind === tenderLayout.defaults.kind);
+  const config = tenderLayout.settings(current);
   if (!(await navigate("wordDesigner"))) return;
   state.wordLayoutDirty = false;
   $("wordDesignerView").classList.remove("show-word-preview");
+  const number = (key, label, step) => {
+    const [min, max] = tenderLayout.ranges[key];
+    return `<label>${label}<input name="${key}" type="number" min="${min}" max="${max}" step="${step}" value="${config[key]}" required></label>`;
+  };
+  const font = (key, label) => `<label>${label}<select name="${key}">${tenderLayout.fonts.map(name =>
+    `<option ${name === config[key] ? "selected" : ""}>${name}</option>`).join("")}</select></label>`;
   $("wordDesignerView").innerHTML = `<div class="word-designer">
     <form id="wordLayoutForm">
-    <div class="word-designer-options"><h2>页面设置</h2>
-    <label>名称 <input name="title" required value="${esc(current?.name || "自定义参数表")}"></label>
-    <label>纸张方向 <select name="orientation"><option value="portrait">纵向</option><option value="landscape" ${current?.landscape?"selected":""}>横向</option></select></label>
-    <label>页边距（厘米） <input name="margin" type="number" min="1" max="4" step=".01" value="${current?.margin ?? 2.54}"></label>
-    <label>中文字体 <select name="font">${["宋体","微软雅黑","黑体","仿宋"].map(font=>`<option ${font===current?.font?"selected":""}>${font}</option>`).join("")}</select></label>
-    <label>字号（磅） <input name="size" type="number" min="8" max="24" value="${current?.size ?? 11}"></label>
-    <label><input name="shade" type="checkbox" ${current?.shade?"checked":""}>表头底色</label>
-    <label><input name="repeat" type="checkbox" ${current?.repeat===false?"":"checked"}>跨页重复表头</label>
-    </div><div class="word-designer-columns"><h2>输出列</h2>
-    <table><thead><tr><th>输出字段</th><th>列标题</th><th>相对列宽</th><th>顺序</th></tr></thead>
-    <tbody>${keys.map(key=>{const col=columns.find(item=>item.key===key);return `<tr data-key="${key}">
-      <td><label><input type="checkbox" ${col?"checked":""}>${names[key]}</label></td>
-      <td><input aria-label="${names[key]}列标题" value="${esc(col?.title || names[key])}"></td>
-      <td><input aria-label="${names[key]}列宽" type="number" min="1" max="100" value="${col?.width ?? 15}"></td>
-      <td><button type="button" data-move="-1" aria-label="上移${names[key]}">↑</button><button type="button" data-move="1" aria-label="下移${names[key]}">↓</button></td></tr>`;}).join("")}</tbody></table>
-    </div><footer class="word-designer-actions"><button type="button" id="cancelWordLayout" class="button">返回文档工作台</button>
-    <label><input type="checkbox" name="defaultTemplate">设为默认</label>
-    <button class="button primary" value="save">保存模板</button>${current?'<button class="button" value="copy">另存为</button>':""}</footer></form>
+      <div class="word-designer-options">
+        <h2>模板</h2><label>名称<input name="title" required value="${esc(current?.name || "招标参数模板")}" maxlength="100"></label>
+        <h2>标题与正文</h2>
+        ${font("headingFont", "标题字体")}${font("bodyFont", "条款字体")}
+        ${number("titleSize", "文档标题（磅）", ".5")}${number("productSize", "产品标题（磅）", ".5")}
+        ${number("bodySize", "条款字号（磅）", ".5")}${number("lineSpacing", "正文行距（倍）", ".1")}
+        <h2>A4 页边距</h2>
+        ${number("verticalMargin", "上下（厘米）", ".1")}${number("horizontalMargin", "左右（厘米）", ".1")}
+        <label><input type="checkbox" name="includeRequirements" ${config.includeRequirements ? "checked" : ""}>输出参数要求</label>
+      </div>
+      <footer class="word-designer-actions"><button type="button" id="cancelWordLayout" class="button">返回文档工作台</button>
+      <label><input type="checkbox" name="defaultTemplate">设为默认</label>
+      <button class="button primary" value="save">保存模板</button>${current ? '<button class="button" value="copy">另存为</button>' : ""}</footer>
+    </form>
     <aside class="word-preview-pane" aria-label="版式预览">
       <div class="word-preview-title"><h2>版式预览</h2><button type="button" id="wordPreviewToggle" class="button small">预览</button></div>
       <div id="wordLayoutPreview"></div>
-    </aside></div>`;
+    </aside>
+  </div>`;
   const form = $("wordLayoutForm");
-  const getColumns = () => [...form.querySelectorAll("[data-key]")].flatMap(row=>{
-    const [enabled,title,width] = row.querySelectorAll("input");
-    return enabled.checked ? [{key:row.dataset.key,title:title.value,width:Number(width.value)}] : [];
+  const draft = () => tenderLayout.settings({
+    kind: config.kind, headingFont: form.elements.headingFont.value, bodyFont: form.elements.bodyFont.value,
+    ...Object.fromEntries(Object.keys(tenderLayout.ranges).map(key => [key, form.elements[key].valueAsNumber])),
+    includeRequirements: form.elements.includeRequirements.checked,
   });
   const preview = () => {
-    const cols = getColumns();
-    const values = form.elements;
-    const display = $("wordLayoutPreview");
-    const samples = state.docRows.length ? state.docRows.slice(0, 5) : [
-      {product:"下一代防火墙",category:"访问控制",level:"重要",content:"支持按用户、应用与服务配置访问控制策略。\n支持记录命中规则并检索关联日志。",requirement:"提供功能截图",stars:2},
-      {product:"日志审计平台",category:"日志归档",content:"支持按时间范围检索归档日志，并导出查询结果。",requirement:"提供检测报告",stars:0},
+    const values = draft();
+    const rows = state.docRows.length ? state.docRows.slice(0, 8) : [
+      { product: "下一代防火墙", content: "支持按用户、应用和服务配置访问控制策略。", requirement: "提供功能截图。" },
+      { product: "下一代防火墙", content: "支持查询策略命中日志，并按照时间范围导出。" },
+      { product: "日志审计平台", content: "支持归档日志检索和审计结果导出。" },
+      { product: "日志审计平台", content: "支持按角色限制审计结果的查看范围。", requirement: "提供检测报告。" },
     ];
-    const total = cols.reduce((sum,col)=>sum+Math.max(1,col.width),0);
-    const header = `<thead><tr>${cols.map(col=>`<th>${esc(col.title)}</th>`).join("")}</tr></thead>`;
-    const row = (sample,index)=>`<tr>${cols.map(col=>`<td>${esc(col.key==="no"?index+1:
-      col.key==="attachments"?(sample.attachments||[]).map(file=>file.name).join("、"):sample[col.key])}</td>`).join("")}</tr>`;
-    display.innerHTML = cols.length ? [false,true].map(continuation=>`<section class="word-paper" aria-label="${continuation?"续页示意":"首页示意"}">
-      ${continuation?'<small class="word-continuation">续页示意</small>':`<h3>${esc($("title").value || "招标技术参数")}</h3>`}
-      <table><colgroup>${cols.map(()=>"<col>").join("")}</colgroup>${!continuation||values.repeat.checked?header:""}
-      <tbody>${(continuation?samples.slice(-1):samples).map((sample,index)=>row(sample,continuation?samples.length:index)).join("")}</tbody></table>
-    </section>`).join("") : '<p class="muted">选择要输出的字段</p>';
-    const landscape = values.orientation.value === "landscape";
-    const margin = Math.min(4, Math.max(1, values.margin.valueAsNumber || 2.54));
-    const size = Math.min(24, Math.max(8, values.size.valueAsNumber || 11));
-    for (const paper of display.querySelectorAll(".word-paper")) {
-      paper.classList.toggle("landscape", landscape);
-      paper.classList.toggle("shaded", values.shade.checked);
-      paper.style.setProperty("--page-margin", `${margin / (landscape ? 29.7 : 21) * 100}%`);
-      paper.style.setProperty("--page-font", values.font.value);
-      paper.style.setProperty("--page-size", String(size));
-      paper.querySelectorAll("col").forEach((col,index)=>{col.style.width=`${Math.max(1,cols[index].width)*100/total}%`;});
-    }
+    const display = $("wordLayoutPreview");
+    display.innerHTML = `<section class="word-paper tender-paper" aria-label="A4 版式示意">
+      <h3>${esc($("title").value || "招标参数")}</h3>
+      ${tenderLayout.productGroups(rows).map((group, index) => `<section class="tender-product">
+        <h4>${index+1}. ${esc(group.product)}</h4>
+        ${group.rows.map((row, i) => `<div class="tender-clause"><span>${i+1}.</span><p>${esc(row.content)}</p></div>
+          ${values.includeRequirements && row.requirement?.trim() ? `<p class="tender-requirement">${esc(row.requirement)}</p>` : ""}`).join("")}
+      </section>`).join("")}
+      <footer>1</footer>
+    </section>`;
+    const paper = display.firstElementChild;
+    for (const [key, value] of Object.entries({
+      "page-horizontal": values.horizontalMargin / 21 * 100 + "%",
+      "page-vertical": values.verticalMargin / 21 * 100 + "%",
+      "page-heading": values.headingFont, "page-font": values.bodyFont, "page-size": values.bodySize,
+      "title-size": values.titleSize, "product-size": values.productSize, "line-spacing": values.lineSpacing,
+    })) paper.style.setProperty("--" + key, String(value));
   };
   action("cancelWordLayout", () => navigate("preview"));
   action("wordPreviewToggle", () => {
@@ -861,25 +858,15 @@ action("manageWordLayout", async () => {
     $("wordPreviewToggle").textContent = active ? "返回设置" : "预览";
   });
   form.oninput = () => { state.wordLayoutDirty = true; preview(); };
-  form.onclick = event => {
-    const button=event.target.closest("[data-move]");
-    if (!button) return;
-    const row=button.closest("tr");
-    if (button.dataset.move==="-1") row.previousElementSibling?.before(row);
-    else row.nextElementSibling?.after(row);
-    state.wordLayoutDirty = true;
-    preview();
-  };
   form.onsubmit = event => {
     event.preventDefault();
-    run(async ()=>{
-      const values=form.elements;
-      const id=await api.saveWordLayout({id:event.submitter?.value==="copy"?undefined:current?.id,
-        name:values.title.value,columns:getColumns(),landscape:values.orientation.value==="landscape",
-        margin:Number(values.margin.value),font:values.font.value,size:Number(values.size.value),
-        shade:values.shade.checked,repeat:values.repeat.checked},values.defaultTemplate.checked);
-      await loadWordLayouts("layout:"+id);
-      state.docDirty=true;
+    run(async () => {
+      const id = await api.saveWordLayout({
+        ...draft(), id: event.submitter?.value === "copy" ? undefined : current?.id,
+        name: form.elements.title.value,
+      }, form.elements.defaultTemplate.checked);
+      await loadWordLayouts("layout:" + id);
+      state.docDirty = true;
       state.wordLayoutDirty = false;
       await navigate("preview");
     });
@@ -1337,7 +1324,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener("beforeunload", (e) => {
-  if (state.drawerDirty || state.docDirty || state.importRows.length) {
+  if (state.drawerDirty || state.docDirty || state.wordLayoutDirty || state.importRows.length) {
     e.preventDefault();
     e.returnValue = "";
     run(async () => {

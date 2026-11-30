@@ -1,6 +1,6 @@
 {
   "name": "eazybidding",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "private": true,
   "main": "electron/main.cjs",
   "description": "本地招标参数工作台",

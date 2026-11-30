@@ -1214,3 +1214,15 @@ main > .topbar, main > header { padding-inline: 20px; }
 #dataView .card-icon { display: none; }
 #dataView label { margin-right: 10px; }
 #dataView #updateStatus:empty { display: none; }
+
+.product-navigation { display: flex; flex-direction: column; flex: 1; min-height: 60px; }
+body[data-view]:not([data-view="library"]) .product-navigation { visibility: hidden; }
+.eyebrow, .upload-symbol, .import-notes { display: none; }
+main > header { padding-block: 16px; background: #f5f7fa; border-bottom: 1px solid var(--border); }
+main > .topbar { min-height: 36px; padding-block: 6px; }
+#libraryView .panel-header { background: #f4f7fb; border-bottom: 1px solid var(--border); }
+#libraryView .filter-row :is(#line, #product) { display: none; }
+body[data-view="recycle"] #libraryView .filter-row :is(#line, #product) { display: inline-block; }
+#libraryView th { color: #47586c; }
+#libraryView tbody td { padding-block: 12px; }
+#pendingProof { margin: 6px 0; }

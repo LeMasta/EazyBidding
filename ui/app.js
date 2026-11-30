@@ -332,6 +332,7 @@ async function navigate(view) {
   if (!(await closeEditor())) return false;
   const switchedTrash = currentDeleted() !== (view === "recycle");
   state.view = view;
+  document.body.dataset.view = view;
   for (const [key, id] of Object.entries({
     library: "libraryView",
     recycle: "libraryView",
@@ -468,7 +469,7 @@ async function openEditor(row) {
   state.drawerDirty = false;
   const readonly = currentDeleted() && !!r.id;
   $("detail").innerHTML =
-    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : r.id ? "编辑参数" : "新增参数"}</h2><p class="muted">${readonly ? "恢复后可继续编辑" : "带 * 为必填项，修改后点击保存"}</p></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm"><div class="drawer-body"><section class="form-section"><div class="form-section-title">01 · 产品归属</div><div class="form-grid">${["line", "product", "category", "level"].map((k) => field(k, r[k], k === "product")).join("")}</div></section><section class="form-section"><div class="form-section-title">02 · 参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${field("stars", r.stars)}</div>${field("notes", r.notes)}</section><section class="form-section"><div class="form-section-title">03 · 证明材料</div>${r.id ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : '<button type="button" id="saveAndAttach" class="button small">保存参数并添加文件</button>'}</section></div><div class="drawer-footer">${r.id && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : '<button type="button" id="saveNext" class="button">保存并新增</button><button id="saveEdit" class="button primary">保存参数</button>'}</div></form>`;
+    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : r.id ? "编辑参数" : "新增参数"}</h2><p class="muted">${readonly ? "恢复后可继续编辑" : "带 * 为必填项，修改后点击保存"}</p></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm"><div class="drawer-body"><section class="form-section"><div class="form-section-title">产品归属</div><div class="form-grid">${["line", "product", "category", "level"].map((k) => field(k, r[k], k === "product")).join("")}</div></section><section class="form-section"><div class="form-section-title">参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${field("stars", r.stars)}</div>${field("notes", r.notes)}</section><section class="form-section"><div class="form-section-title">证明材料</div>${r.id ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : '<button type="button" id="saveAndAttach" class="button small">选择证明材料</button><ul id="pendingProof"></ul>'}</section></div><div class="drawer-footer">${r.id && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : '<button type="button" id="saveNext" class="button">保存并新增</button><button id="saveEdit" class="button primary">保存参数</button>'}</div></form>`;
   for (const k of ["line", "product", "category", "level"]) {
     const list = document.createElement("datalist");
     list.id = "suggest-" + k;
@@ -501,13 +502,14 @@ async function openEditor(row) {
         .join("");
     }
   };
+  let pending = [];
   const save = async (next) => {
     if (!$("editForm").reportValidity()) return;
     const data = Object.fromEntries(new FormData($("editForm")));
     if (!data.product.trim() || !data.content.trim())
       throw Error("产品名称和参数内容不能为空");
     await busy($("saveEdit"), "保存中…", async () => {
-      const saved = await api.save({ ...data, id: r.id });
+      const saved = await api.save({ ...data, id: r.id }, pending.map(file => file.index));
       state.drawerDirty = false;
       await load();
       if (next)
@@ -551,21 +553,26 @@ async function openEditor(row) {
       });
   }
   if (!r.id) {
+    const renderPending = () => {
+      $("pendingProof").innerHTML = pending.map(file =>
+        `<li>${esc(file.name)} <button type="button" class="text-button" data-remove-proof="${file.index}">移除</button></li>`
+      ).join("");
+      for (const button of $("pendingProof").querySelectorAll("[data-remove-proof]")) {
+        button.onclick = () => {
+          pending = pending.filter(file => file.index !== Number(button.dataset.removeProof));
+          renderPending();
+        };
+      }
+    };
     action("saveAndAttach", async () => {
-      const form = $("editForm");
-      if (!form.reportValidity()) return;
-      const data = Object.fromEntries(new FormData(form));
-      await busy($("saveAndAttach"), "保存中…", async () => {
-        const saved = await api.save(data);
-        state.drawerDirty = false;
-        await load();
-        await openEditor(state.all.find((item) => item.id === saved.id));
-        await api.addFiles(saved.id);
-        await load();
-        await openEditor(state.all.find((item) => item.id === saved.id));
-      });
+      const names = await api.pickProof();
+      if (!names) return;
+      pending = names.map((name, index) => ({ name, index }));
+      state.drawerDirty = true;
+      renderPending();
     });
   }
+
   if (r.id) {
     renderFiles(r, readonly);
     if (!readonly)

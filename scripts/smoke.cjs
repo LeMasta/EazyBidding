@@ -20,6 +20,10 @@ app.on("web-contents-created", (_, web) => {
         assert($('libraryView').classList.contains('large-table-text'), '字号未应用到参数表');
         assert(!document.documentElement.style.zoom, '设置不应缩放整页');
         await navigate('library');
+        assert(document.querySelectorAll('#new').length === 1, '新增入口重复');
+        $('new').click();
+        await wait(() => !$('detail').hidden);
+        await closeEditor();
         const data=[
           {line:'网络安全',product:'下一代防火墙',category:'访问控制',content:'支持基于用户、应用与服务的访问控制策略，支持细粒度的安全策略配置。',requirement:'需提供功能截图',stars:3},
           {line:'网络安全',product:'下一代防火墙',category:'日志审计',content:'支持流量日志检索与报表导出，支持按时间、源地址和目的地址筛选。',requirement:'需提供产品功能说明',stars:3},
@@ -31,6 +35,13 @@ app.on("web-contents-created", (_, web) => {
         for(const r of data)await api.save(r);
         await load();
         assert($('rows').querySelectorAll('[data-id]').length===6,'列表未显示已保存参数');
+        const productButton = $('tree').querySelector('[data-product="下一代防火墙"]');
+        productButton.click();
+        await wait(() => $('listHeading').textContent === '下一代防火墙');
+        $('new').click();
+        await wait(() => !$('detail').hidden);
+        assert($('editForm').elements.product.value === '下一代防火墙', '未继承当前产品');
+        await closeEditor();
         $('rows').querySelector('[data-select]').click();
         const chosen=[...state.selected][0];
         $('search').value='不存在';await refresh();

@@ -55,7 +55,20 @@ app.whenReady().then(() => {
   win.removeMenu();
   win.loadFile(path.join(__dirname, "../ui/index.html"));
   handle("list", (q, f, deleted) => store.search(q, f, deleted));
-  handle("save", (r) => store.save(r));
+  let pendingFiles = [];
+  handle("pickProof", async () => {
+    const result = await dialog.showOpenDialog(win, { properties: ["openFile", "multiSelections"] });
+    if (result.canceled) return null;
+    pendingFiles = result.filePaths;
+    return pendingFiles.map(file => path.basename(file));
+  });
+  handle("save", (row, indices = []) => {
+    if (!Array.isArray(indices) || indices.some(index => !Number.isInteger(index) || !pendingFiles[index]))
+      throw Error("请重新选择证明材料");
+    const result = store.save(row, [...new Set(indices)].map(index => pendingFiles[index]));
+    pendingFiles = [];
+    return result;
+  });
   handle("batch", (ids, c) => store.batch(ids, c));
   handle("trash", (ids, d) => store.trash(ids, d));
   handle("catalog", () => store.data.catalog || []);

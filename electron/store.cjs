@@ -6,8 +6,17 @@ function clean(row){const r={}; for(const k of fields) r[k]=k==='stars'?Math.max
 class Store{
  constructor(dir){this.dir=dir;fs.mkdirSync(path.join(dir,'attachments'),{recursive:true});this.file=path.join(dir,'library.json');this.data=fs.existsSync(this.file)?JSON.parse(fs.readFileSync(this.file,'utf8')):{schema:1,rows:[],tasks:[]};}
  flush(){const tmp=this.file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(this.data,null,2));fs.renameSync(tmp,this.file);}
- save(row, sources = []) {
-   const index = this.data.rows.findIndex(item => item.id === row.id);
+ create(row, sources = []) {
+   if (Object.hasOwn(row, "id")) throw Error("创建参数不能指定已有记录");
+   return this.writeRow(row, -1, sources);
+ }
+ update(id, version, row) {
+   const index = this.data.rows.findIndex(item => item.id === id && !item.deleted);
+   if (index < 0) throw Error("参数已删除，请返回列表");
+   if (this.data.rows[index].version !== version) throw Error("参数已修改，请关闭后重新打开");
+   return this.writeRow(row, index, []);
+ }
+ writeRow(row, index, sources) {
    const old = this.data.rows[index];
    const saved = {
      ...old, ...clean(row), id: old?.id || crypto.randomUUID(),

@@ -9,7 +9,7 @@
     <title>EazyBidding</title>
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body>
+  <body data-view="library">
     <aside class="sidebar">
       <div class="brand">
 
@@ -26,31 +26,25 @@
         </button>
       <button id="dataNav" class="nav" data-view="data"><span>设置</span></button>
       </nav>
-      <section class="product-navigation"><div class="directory-heading">
+      <div class="sidebar-bottom">
+        <button id="recycle" class="nav" data-view="recycle">
+          <span>回收站</span></button
+        >
+      </div>
+    </aside>
+      <section class="product-navigation" aria-label="产品目录"><div class="directory-heading">
         <span class="nav-label">产品目录</span><button id="manageCatalog" class="button small">管理目录</button
         ><button id="resetTree" class="icon-button" title="查看全部产品">
           ↺
         </button>
       </div>
       <input id="findProduct" type="search" aria-label="查找产品线或产品" placeholder="查找产品线或产品"><div id="tree" class="tree"></div></section>
-      <div class="sidebar-bottom">
-        <button id="recycle" class="nav" data-view="recycle">
-          <span>回收站</span></button
-        >
-        <div class="local-status">
-          <i></i>
-          <div>
-            本地资料库<small>业务资料不上传 · <span id="version"></span></small>
-          </div>
-        </div>
-      </div>
-    </aside>
     <main>
       <div class="topbar">
         <span
           >EazyBidding <span class="slash">/</span
           ><span id="breadcrumb">参数库</span></span
-        ><span class="privacy">● 本地工作模式</span>
+        >
       </div>
       <header>
         <div>
@@ -179,7 +173,7 @@
           <div class="upload-symbol">↥</div>
           <h2>把已有资料整理为参数条目</h2>
           <p>选择 Word 或 Excel，软件在本地识别内容。确认前不会写入参数库。</p>
-          <button id="downloadImportTemplate" class="button">下载标准导入 Word 输出模板（Excel）</button>
+          <button id="manageExcelFormat" class="button">管理导入格式</button><button id="downloadImportTemplate" class="button">下载标准导入模板（Excel）</button>
           <button id="chooseImport" class="button primary">
             选择 Word / Excel 文件</button
           ><small>支持 .docx、.xlsx · 旧版文件请先另存为新格式</small>
@@ -233,7 +227,7 @@
                 value="招标技术参数"
                 placeholder="输入项目或文档名称"
               />
-              <div class="template-row">
+              <div class="template-row"><button id="manageWordLayout" class="button small">管理输出模板</button>
                 <div>
                   <span class="field-label">输出模板</span
                   ><select id="custom">
@@ -279,7 +273,6 @@
             
             <h2>软件更新</h2>
             <p>当前版本 <span id="settingsVersion"></span></p>
-            <p>业务资料始终保存在本地。仅检查与下载软件更新需要联网。</p>
             <button id="update" class="button">检查新版本</button
             ><small id="updateStatus"></small>
           </section>

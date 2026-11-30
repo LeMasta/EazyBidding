@@ -253,7 +253,7 @@ function renderRows() {
     items.map(renderRow).join("")
   ).join("");
   for (const button of $("rows").querySelectorAll("[data-edit]")) {
-    button.onclick = () => run(() => openEditor(state.all.find(row => row.id === button.dataset.edit)));
+    button.onclick = () => run(() => openExistingParameter(state.all.find(row => row.id === button.dataset.edit)));
   }
   $("rows")
     .querySelectorAll("[data-select]")
@@ -279,7 +279,7 @@ function renderRows() {
     const hasData = state.all.some((r) => !!r.deleted === deleted);
     $("empty").innerHTML =
       `<div class="empty-symbol">${deleted ? "♧" : "▤"}</div><h3>${deleted ? "回收站为空" : hasData ? "没有找到匹配的参数" : "从第一条参数开始"}</h3><p>${deleted ? "删除的参数会保留在这里，需要时可勾选恢复。" : hasData ? "试试其他关键词，或清空筛选条件。" : "手动维护产品参数，或从已有 Word / Excel 资料中批量导入。"}</p>${deleted ? "" : hasData ? '<button id="emptyReset" class="button">清空筛选</button>' : '<button id="emptyNew" class="button primary">＋ 新增参数</button><button id="emptyImport" class="button">导入现有资料</button>'}`;
-    if ($("emptyNew")) action("emptyNew", () => openEditor());
+    if ($("emptyNew")) action("emptyNew", () => openNewParameter());
     if ($("emptyImport")) action("emptyImport", () => navigate("import"));
     if ($("emptyReset")) action("emptyReset", resetFilters);
   }
@@ -364,6 +364,7 @@ async function navigate(view) {
     $("reviewStep").classList.remove("active");
   }
   if (view === "preview") {
+    await loadWordLayouts($("custom").value === "default" ? undefined : $("custom").value);
     renderPreview();
     await tasks();
   }
@@ -461,7 +462,14 @@ async function closeEditor() {
   state.drawerDirty = false;
   return true;
 }
-async function openEditor(row) {
+function openNewParameter(draft) {
+  return renderParameterForm("create", draft);
+}
+function openExistingParameter(row) {
+  if (!row) throw Error("参数已删除，请刷新列表");
+  return renderParameterForm("update", row);
+}
+async function renderParameterForm(mode, row) {
   if (!(await closeEditor())) return;
   const r = row || {
     line: $("line").value,
@@ -485,7 +493,7 @@ async function openEditor(row) {
         await api.editCatalog({ field: "product", line, names: [product] });
         closeModal();
         await load();
-        await openEditor({ line, product, stars: 0 });
+        await openNewParameter({ line, product, stars: 0 });
       });
     };
     return;
@@ -495,9 +503,9 @@ async function openEditor(row) {
   }
   state.current = r;
   state.drawerDirty = false;
-  const readonly = currentDeleted() && !!r.id;
+  const readonly = currentDeleted() && mode === "update";
   $("detail").innerHTML =
-    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : r.id ? "编辑参数" : "新增参数"}</h2><p class="muted">${readonly ? "恢复后可继续编辑" : "带 * 为必填项，修改后点击保存"}</p></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm">${!r.id ? '<div class="proof-command"><button type="button" id="saveAndAttach" class="button small">添加证明材料</button><ul id="pendingProof"></ul></div>' : ""}<div class="drawer-body"><section class="form-section"><details ${r.product ? "" : "open"}><summary>归属 · ${[r.line, r.product, r.category].filter(Boolean).map(esc).join(" › ") || "请选择产品"} · 更改归属</summary><div class="form-grid">${["line", "product", "category"].map(catalogField).join("")}</div></details></section><section class="form-section"><div class="form-section-title">参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${catalogField("level")}${field("stars", r.stars)}</div><details><summary>内部备注</summary>${field("notes", r.notes)}</details></section><section class="form-section"><div class="form-section-title">证明材料</div>${r.id ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : ""}</section></div><div class="drawer-footer">${r.id && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : '<button type="button" id="saveNext" class="button">保存并新增</button><button id="saveEdit" class="button primary">保存参数</button>'}</div></form>`;
+    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : mode === "update" ? "编辑参数" : "新增参数"}</h2></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm">${mode === "create" ? '<div class="proof-command"><button type="button" id="saveAndAttach" class="button small">添加证明材料</button><ul id="pendingProof"></ul></div>' : ""}<div class="drawer-body"><section class="form-section"><details ${r.product ? "" : "open"}><summary>归属 · ${[r.line, r.product, r.category].filter(Boolean).map(esc).join(" › ") || "请选择产品"} · 更改归属</summary><div class="form-grid">${["line", "product", "category"].map(catalogField).join("")}</div></details></section><section class="form-section"><div class="form-section-title">参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${catalogField("level")}${field("stars", r.stars)}</div><details><summary>内部备注</summary>${field("notes", r.notes)}</details></section><section class="form-section"><div class="form-section-title">证明材料</div>${mode === "update" ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : ""}</section></div><div class="drawer-footer">${mode === "update" && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : `<button id="saveEdit" class="button primary">${mode === "create" ? "创建参数" : "保存修改"}</button>`}</div></form>`;
   const form = $("editForm");
   function fill(key, values, selected, empty) {
     const select = form.elements[key];
@@ -525,13 +533,17 @@ async function openEditor(row) {
   action("cancelEdit", closeEditor);
   form.oninput = () => { state.drawerDirty = true; };
   let pending = [];
-  const save = async (next) => {
-    if (!$("editForm").reportValidity()) return;
+  let submitting = false;
+  const save = async () => {
+    if (submitting || !form.reportValidity()) return;
     const data = Object.fromEntries(new FormData($("editForm")));
     if (!data.product.trim() || !data.content.trim())
       throw Error("产品名称和参数内容不能为空");
-    await busy($("saveEdit"), "保存中…", async () => {
-      const saved = await api.save({ ...data, id: r.id }, pending.map(file => file.index));
+    submitting = true;
+    try { await busy($("saveEdit"), "保存中…", async () => {
+      const saved = mode === "create"
+        ? await api.create(data, pending.map(file => file.index))
+        : await api.update(r.id, r.version, data);
       state.drawerDirty = false;
       await load();
       $("line").value = saved.line;
@@ -542,19 +554,11 @@ async function openEditor(row) {
       for (const id of ["search", "level", "stars"]) $(id).value = "";
       state.page = 1;
       await refresh();
-      if (next)
-        await openEditor({
-          line: saved.line,
-          product: saved.product,
-          category: saved.category,
-          stars: saved.stars,
-          level: saved.level,
-        });
-      else {
-        setDrawer(false);
-      }
+      form.onsubmit = event => event.preventDefault();
+      setDrawer(false);
+      document.querySelector(`[data-edit="${CSS.escape(saved.id)}"]`)?.scrollIntoView({ block: "nearest" });
       toast("参数已保存");
-    });
+    }); } finally { submitting = false; }
   };
   if (readonly) {
     $("editForm")
@@ -564,26 +568,25 @@ async function openEditor(row) {
   } else {
     $("editForm").onsubmit = (e) => {
       e.preventDefault();
-      run(() => save(false));
+      run(save);
     };
-    action("saveNext", () => save(true));
-    if (r.id)
+    if (mode === "update")
       action("copy", async () => {
         const data = Object.fromEntries(new FormData($("editForm")));
         if (
           state.drawerDirty &&
           !(await ask(
             "复制当前内容？",
-            "当前编辑内容将复制为一条新参数，原条目保持不变。",
+            "复制当前字段。请在新参数中添加证明材料。",
             "继续复制",
           ))
         )
           return;
         state.drawerDirty = false;
-        await openEditor({ ...data, id: undefined });
+        await openNewParameter(data);
       });
   }
-  if (!r.id) {
+  if (mode === "create") {
     const renderPending = () => {
       $("pendingProof").innerHTML = pending.map(file =>
         `<li>${esc(file.name)} <button type="button" class="text-button" data-remove-proof="${file.index}">移除</button></li>`
@@ -604,7 +607,7 @@ async function openEditor(row) {
     });
   }
 
-  if (r.id) {
+  if (mode === "update") {
     renderFiles(r, readonly);
     if (!readonly)
       action("addFiles", async () => {
@@ -612,7 +615,7 @@ async function openEditor(row) {
         await api.addFiles(r.id);
         await load();
         state.drawerDirty = false;
-        await openEditor(state.all.find((x) => x.id === r.id));
+        await openExistingParameter(state.all.find((x) => x.id === r.id));
       });
   }
   setTimeout(() => $("editForm").querySelector(r.product ? "[name=content]" : "[name=product]")?.focus(), 20);
@@ -660,12 +663,12 @@ function renderFiles(row, readonly) {
             ) {
               await api.removeFile(row.id, b.dataset.remove);
               await load();
-              await openEditor(state.all.find((x) => x.id === row.id));
+              await openExistingParameter(state.all.find((x) => x.id === row.id));
             }
           })),
     );
 }
-action("new", () => openEditor());
+action("new", () => openNewParameter());
 action("drawerBackdrop", closeEditor);
 action("trash", async () => {
   const selected = ids();
@@ -787,6 +790,81 @@ function addToDocument() {
   );
 }
 action("addToDoc", addToDocument);
+let wordLayouts = [];
+async function loadWordLayouts(select) {
+  const {list, defaultId} = await api.wordLayouts();
+  wordLayouts = list;
+  const control = $("custom");
+  const current = select || control.value;
+  control.querySelectorAll('[data-layout]').forEach(option=>option.remove());
+  for (const item of list) {
+    const option = new Option(item.name, "layout:"+item.id);
+    option.dataset.layout = "true";
+    control.add(option);
+  }
+  control.value = select || (defaultId ? "layout:"+defaultId : current);
+  if (control.selectedIndex < 0) control.value = "default";
+}
+action("manageWordLayout", async () => {
+  await loadWordLayouts($("custom").value);
+  const selected = $("custom").value.slice(7);
+  const names = {no:"序号",product:"产品",category:"功能分类",level:"参数级别",content:"参数内容",
+    requirement:"参数要求",notes:"内部备注",stars:"推荐指数",attachments:"证明材料文件名"};
+  const current = wordLayouts.find(item=>item.id===selected);
+  const standard = ["no","product","content","requirement"].map((key,i)=>({key,title:names[key],width:[7,18,50,25][i]}));
+  const columns = current?.columns || standard;
+  const keys = [...columns.map(col=>col.key),...Object.keys(names).filter(key=>!columns.some(col=>col.key===key))];
+  modal("Word 输出模板设计", `<form id="wordLayoutForm">
+    <label>名称 <input name="title" required value="${esc(current?.name || "自定义参数表")}"></label>
+    <label>纸张方向 <select name="orientation"><option value="portrait">纵向</option><option value="landscape" ${current?.landscape?"selected":""}>横向</option></select></label>
+    <label>页边距（厘米） <input name="margin" type="number" min="1" max="4" step=".01" value="${current?.margin ?? 2.54}"></label>
+    <label>中文字体 <select name="font">${["宋体","微软雅黑","黑体","仿宋"].map(font=>`<option ${font===current?.font?"selected":""}>${font}</option>`).join("")}</select></label>
+    <label>字号（磅） <input name="size" type="number" min="8" max="24" value="${current?.size ?? 11}"></label>
+    <label><input name="shade" type="checkbox" ${current?.shade?"checked":""}>表头底色</label>
+    <label><input name="repeat" type="checkbox" ${current?.repeat===false?"":"checked"}>跨页重复表头</label>
+    <table><thead><tr><th>输出字段</th><th>列标题</th><th>相对列宽</th><th>顺序</th></tr></thead>
+    <tbody>${keys.map(key=>{const col=columns.find(item=>item.key===key);return `<tr data-key="${key}">
+      <td><label><input type="checkbox" ${col?"checked":""}>${names[key]}</label></td>
+      <td><input aria-label="${names[key]}列标题" value="${esc(col?.title || names[key])}"></td>
+      <td><input aria-label="${names[key]}列宽" type="number" min="1" max="100" value="${col?.width ?? 15}"></td>
+      <td><button type="button" data-move="-1" aria-label="上移${names[key]}">↑</button><button type="button" data-move="1" aria-label="下移${names[key]}">↓</button></td></tr>`;}).join("")}</tbody></table>
+    <div id="wordLayoutPreview"></div>
+    <label><input type="checkbox" name="defaultTemplate">设为默认</label>
+    <button class="button primary" value="save">保存模板</button>${current?'<button class="button" value="copy">另存为</button>':""}</form>`);
+  const form = $("wordLayoutForm");
+  const getColumns = () => [...form.querySelectorAll("[data-key]")].flatMap(row=>{
+    const [enabled,title,width] = row.querySelectorAll("input");
+    return enabled.checked ? [{key:row.dataset.key,title:title.value,width:Number(width.value)}] : [];
+  });
+  const preview = () => {
+    const cols=getColumns();
+    const sample=state.docRows[0] || {product:"下一代防火墙",category:"访问控制",content:"支持按用户与应用配置策略",requirement:"提供功能截图"};
+    $("wordLayoutPreview").innerHTML = `<table><thead><tr>${cols.map(col=>`<th width="${col.width}%">${esc(col.title)}</th>`).join("")}</tr></thead><tbody><tr>${cols.map(col=>`<td>${esc(col.key==="no"?1:col.key==="attachments"?(sample.attachments || []).map(file=>file.name).join("、"):sample[col.key])}</td>`).join("")}</tr></tbody></table>`;
+  };
+  form.oninput = preview;
+  form.onclick = event => {
+    const button=event.target.closest("[data-move]");
+    if (!button) return;
+    const row=button.closest("tr");
+    if (button.dataset.move==="-1") row.previousElementSibling?.before(row);
+    else row.nextElementSibling?.after(row);
+    preview();
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    run(async ()=>{
+      const values=form.elements;
+      const id=await api.saveWordLayout({id:event.submitter?.value==="copy"?undefined:current?.id,
+        name:values.title.value,columns:getColumns(),landscape:values.orientation.value==="landscape",
+        margin:Number(values.margin.value),font:values.font.value,size:Number(values.size.value),
+        shade:values.shade.checked,repeat:values.repeat.checked},values.defaultTemplate.checked);
+      await loadWordLayouts("layout:"+id);
+      state.docDirty=true;
+      closeModal();
+    });
+  };
+  preview();
+});
 function task() {
   if (!state.docRows.length) throw Error("请先从参数库添加条目");
   if (!$("title").value.trim()) throw Error("请填写文档名称");
@@ -797,6 +875,7 @@ function task() {
     title: $("title").value.trim(),
     rows: state.docRows,
     custom: $("custom").value === "custom",
+    layoutId: $("custom").value.startsWith("layout:") ? $("custom").value.slice(7) : "",
   };
 }
 async function tasks() {
@@ -828,7 +907,7 @@ async function tasks() {
             state.taskId = t.id;
             state.docRows = structuredClone(t.rows);
             $("title").value = t.title;
-            $("custom").value = t.custom ? "custom" : "default";
+            $("custom").value = t.layoutId ? "layout:"+t.layoutId : t.custom ? "custom" : "default";
             state.docDirty = false;
             renderPreview();
             await tasks();
@@ -975,6 +1054,79 @@ async function chooseImport() {
     toast(`识别到 ${result.length} 条，请检查产品归属与条款内容`);
   });
 }
+action("manageExcelFormat", async () => {
+  const sheets = await api.inspectExcel();
+  if (!sheets?.length) return;
+  const saved = await api.excelFormats();
+  const labels = {line:"产品线",product:"产品",category:"功能分类",level:"参数级别",content:"参数内容",
+    requirement:"参数要求",stars:"推荐指数",notes:"内部备注",proof:"证明材料文件名"};
+  modal("Excel 导入格式配置", `<form id="excelFormatForm">
+    <label>已有格式 <select name="preset"><option value="">新建格式</option>${saved.map(item=>`<option value="${esc(item.id)}">${esc(item.name)}</option>`).join("")}</select></label>
+    <label>名称 <input name="title" required></label>
+    <label>来源工作表 <select name="sheet">${sheets.map(sheet=>`<option>${esc(sheet.name)}</option>`).join("")}</select></label>
+    <label>表头行 <input name="header" type="number" min="1" max="100" value="1" required></label>
+    <div id="excelMapping"></div><div id="excelSample"></div><p id="excelFormatError" role="status"></p>
+    <button class="button" value="save">保存格式</button><button class="button" value="export">另存 Excel 格式文件</button>
+    <button class="button primary" value="apply">使用此格式导入</button></form>`);
+  const form = $("excelFormatForm");
+  const controls = form.elements;
+  const sheet = () => sheets.find(item=>item.name===controls.sheet.value);
+  const headers = () => sheet().rows[Number(controls.header.value)-1] || [];
+  let id;
+  function render(mapping = {}) {
+    $("excelMapping").innerHTML = headers().map((header,index)=>header ? `<label class="field">${esc(header)}
+      <select data-column="${index}"><option value="">跳过</option>${Object.entries(labels).map(([key,title])=>
+        `<option value="${key}" ${mapping[index]===key?"selected":""}>${title}</option>`).join("")}</select></label>` : "").join("");
+    preview();
+  }
+  function snapshot() {
+    const mapping = Object.fromEntries([...form.querySelectorAll("[data-column]")].filter(el=>el.value).map(el=>[el.dataset.column,el.value]));
+    return {id,name:controls.title.value,sheet:controls.sheet.value,headerRow:Number(controls.header.value),headers:headers(),mapping};
+  }
+  function preview() {
+    const state = snapshot();
+    const entries=Object.entries(state.mapping);
+    const keys=entries.map(([,key])=>key);
+    $("excelFormatError").textContent = new Set(keys).size!==keys.length ? "同一字段只能对应一列"
+      : !keys.includes("product") || !keys.includes("content") ? "请选择产品和参数内容对应的列" : "";
+    $("excelSample").innerHTML = `<table><thead><tr>${keys.map(key=>`<th>${labels[key]}</th>`).join("")}</tr></thead><tbody>
+      ${sheet().rows.slice(state.headerRow,state.headerRow+4).map(row=>`<tr>${entries.map(([index])=>`<td>${esc(row[index])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  }
+  controls.preset.onchange = () => {
+    const item=saved.find(value=>value.id===controls.preset.value);
+    id=item?.id;
+    controls.title.value=item?.name || "";
+    if (item && sheets.some(sheet=>sheet.name===item.sheet)) controls.sheet.value=item.sheet;
+    controls.header.value=item?.headerRow || 1;
+    const current=headers();
+    render(item ? Object.fromEntries(Object.entries(item.mapping).flatMap(([index,key])=>{
+      const match=current.indexOf(item.headers[index]); return match<0?[]:[[match,key]];
+    })) : {});
+  };
+  controls.sheet.onchange = () => render();
+  controls.header.oninput = () => render();
+  form.onchange = preview;
+  form.onsubmit = event => {
+    event.preventDefault();
+    if ($("excelFormatError").textContent) return;
+    run(async ()=>{
+      const format=snapshot();
+      if (event.submitter.value==="save") {
+        const entry=await api.saveExcelFormat(format);
+        id=entry.id;
+        toast("导入格式已保存");
+      } else if (event.submitter.value==="export") await api.exportExcelFormat(format);
+      else {
+        const rows=await api.useExcelFormat(format);
+        if (!rows.length) throw Error("表头下没有参数");
+        state.importRows=rows.map(row=>({...row,stars:row.stars === "" ? 1 : Number(row.stars ?? 1)}));
+        closeModal();
+        renderImport();
+      }
+    });
+  };
+  render();
+});
 action("downloadImportTemplate", async () => {
   if (await api.importTemplate()) toast("Excel 导入模板已保存");
 });
@@ -1405,7 +1557,7 @@ $("tableText").value = localStorage.getItem("tableText") === "large" ? "large" :
 $("tableText").onchange = applyTableText;
 applyTableText();
 async function init() {
-  $("settingsVersion").textContent = $("version").textContent = "v" + (await api.version());
+  $("settingsVersion").textContent = "v" + (await api.version());
   await load();
   $("tree").querySelector("button")?.click();
 }

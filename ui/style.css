@@ -1216,7 +1216,7 @@ main > .topbar, main > header { padding-inline: 20px; }
 #dataView #updateStatus:empty { display: none; }
 
 .product-navigation { display: flex; flex-direction: column; flex: 1; min-height: 60px; }
-body[data-view]:not([data-view="library"]) .product-navigation { visibility: hidden; }
+body:not([data-view="library"]) > .product-navigation { display: none; }
 .eyebrow, .upload-symbol, .import-notes { display: none; }
 main > header { padding-block: 16px; background: #f5f7fa; border-bottom: 1px solid var(--border); }
 main > .topbar { min-height: 36px; padding-block: 6px; }
@@ -1276,3 +1276,11 @@ body[data-view="directory"] main > header :is(.eyebrow, p) { display: none; }
 }
 .directory-columns.levels h2 { display: flex; justify-content: space-between; gap: 12px; }
 .directory-columns.levels .directory-row > button:last-child { min-width: 105px; }
+
+body > .sidebar { width: 152px; flex: 0 0 152px; }
+body > .product-navigation {
+  flex: 0 0 218px; min-width: 0; min-height: 0; overflow: hidden;
+  padding: 12px; background: #f4f7fb; border-right: 1px solid #d7dfea;
+}
+body > .product-navigation .tree { overflow: auto; min-height: 0; }
+body > main { flex: 1; }

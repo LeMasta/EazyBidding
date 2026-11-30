@@ -19,7 +19,7 @@ app.on("web-contents-created", (_, web) => {
       const checks = await web.executeJavaScript(`(async()=>{
         const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,30));}throw Error('界面操作超时');};
         const assert=(condition,text)=>{if(!condition)throw Error(text);};
-        await wait(()=>$('version').textContent.startsWith('v'));
+        await wait(()=>$('settingsVersion').textContent.startsWith('v'));
         $('dataNav').click();
         await wait(() => !$('dataView').hidden);
         assert($('update').getClientRects().length > 0, '设置页缺少更新入口');
@@ -45,7 +45,7 @@ app.on("web-contents-created", (_, web) => {
           {line:'基础设施',product:'核心交换机',content:'支持链路聚合与网络冗余，提供端口状态监测和告警能力。',stars:2},
           {line:'基础设施',product:'核心交换机',content:'支持统一管理与本地维护，支持配置文件导入导出。',stars:1}
         ];
-        for(const r of data)await api.save(r);
+        for(const r of data)await api.create(r);
         await load();
         await resetFilters();
         assert($('rows').querySelectorAll('[data-id]').length===6,'列表未显示已保存参数');
@@ -63,13 +63,13 @@ app.on("web-contents-created", (_, web) => {
         $('addToDoc').click();await wait(()=>state.docRows.length===1);
         assert(state.selected.size===0,'加入清单后未清理维护选择');
         await resetFilters();
-        await openEditor(state.all.find(r=>!r.deleted));
+        await openExistingParameter(state.all.find(r=>!r.deleted));
         const content=$('editForm').elements.content;const original=content.value;content.value='未保存的修改';content.dispatchEvent(new Event('input',{bubbles:true}));
         const closing=closeEditor();await wait(()=>$('modal').open);$('askCancel').click();await closing;
         assert(!$('detail').hidden,'取消放弃后编辑面板意外关闭');
         state.drawerDirty=false;await closeEditor();
         assert((await api.list('',{},false))[0].content===original,'未保存内容污染参数库');
-        await openEditor();$('editForm').elements.line.value='测试产品线';$('editForm').elements.line.dispatchEvent(new Event('change'));$('editForm').elements.product.value='测试新增';$('editForm').elements.content.value='新增后保存测试';$('saveEdit').click();await wait(()=>state.all.some(r=>r.product==='测试新增'));
+        await openNewParameter();$('editForm').elements.line.value='测试产品线';$('editForm').elements.line.dispatchEvent(new Event('change'));$('editForm').elements.product.value='测试新增';$('editForm').elements.content.value='新增后保存测试';$('saveEdit').click();await wait(()=>state.all.some(r=>r.product==='测试新增'));
         await wait(()=>$('detail').hidden);
         $('new').click();
         await wait(() => !$('detail').hidden);
@@ -87,7 +87,7 @@ app.on("web-contents-created", (_, web) => {
         await api.trash([proofRow.id], true);
         await load();
         const created=state.all.find(r=>r.product==='测试新增');await api.trash([created.id],true);await load();
-        await navigate('recycle');assert(state.rows.some(r=>r.id===created.id) && state.rows.every(r=>r.deleted),'回收站范围错误');await openEditor(created);assert($('editForm').elements.content.disabled,'回收站仍可编辑');await closeEditor();
+        await navigate('recycle');assert(state.rows.some(r=>r.id===created.id) && state.rows.every(r=>r.deleted),'回收站范围错误');await openExistingParameter(created);assert($('editForm').elements.content.disabled,'回收站仍可编辑');await closeEditor();
         await navigate('library');await resetFilters();
         await navigate('preview');assert(document.querySelectorAll('.previewCard').length===1,'文档清单未呈现');
         document.querySelector('[data-content]').value='仅用于当前文档';document.querySelector('[data-content]').dispatchEvent(new Event('input'));
@@ -118,7 +118,7 @@ app.on("web-contents-created", (_, web) => {
         );
         fs.writeFileSync(out, (await web.capturePage()).toPNG());
         await web.executeJavaScript(
-          "openEditor(state.all.find(r=>!r.deleted)).then(()=>new Promise(r=>setTimeout(r,500)))",
+          "openExistingParameter(state.all.find(r=>!r.deleted)).then(()=>new Promise(r=>setTimeout(r,500)))",
         );
         fs.writeFileSync(
           out.replace(".png", "-editor.png"),

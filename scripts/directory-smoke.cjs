@@ -44,7 +44,7 @@ app.on("web-contents-created", (_, web) => {
           assert: (condition, description) => { if (!condition) throw Error(description); }
         };
         const { wait, assert } = verifyDirectory;
-        await wait(() => $('version').textContent === 'v0.1.8', '版本未加载');
+        await wait(() => $('settingsVersion').textContent .startsWith('v'), '版本未加载');
         $('new').click();
         await wait(() => $('firstProduct'), '没有空库入口');
         $('firstProduct').elements.line.value = '网络安全';
@@ -54,10 +54,10 @@ app.on("web-contents-created", (_, web) => {
         assert($('editForm').elements.product.value === '下一代防火墙', '首个产品归属错误');
         await closeEditor();
         const files = await api.pickProof();
-        await api.save({ line: '网络安全', product: '下一代防火墙', category: '访问控制',
+        await api.create({ line: '网络安全', product: '下一代防火墙', category: '访问控制',
           level: '重要参数', stars: 0, content: '支持按用户与应用配置访问控制策略', requirement: '需提供功能截图' }, [files[0].index]);
-        await api.save({ line: '应急演练', product: '下一代防火墙', category: '访问控制', content: '支持演练环境的策略验证' });
-        await api.save({ line: '网络安全', product: '流量采集平台', content: '支持本地流量采集' });
+        await api.create({ line: '应急演练', product: '下一代防火墙', category: '访问控制', content: '支持演练环境的策略验证' });
+        await api.create({ line: '网络安全', product: '流量采集平台', content: '支持本地流量采集' });
         await api.editCatalog({ field: 'level', names: ['基础参数'] });
         await load();
         document.querySelector('#tree [data-line="网络安全"][data-product="下一代防火墙"]').click();

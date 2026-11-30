@@ -53,7 +53,9 @@ app.on("web-contents-created",(_,web)=>{
         $("manageExcelFormat").click();await wait(()=>$("excelFormatForm"));
         const form=$("excelFormatForm");form.elements.title.value="设备参数格式";
         ["product","content","stars"].forEach((value,index)=>{const select=form.querySelector("[data-column='"+index+"']");select.value=value;select.dispatchEvent(new Event("change",{bubbles:true}));});
-        form.querySelector('[value="save"]').click();
+        form.querySelector('button[value="save"]').click();
+        for(let i=0;i<100;i++){if((await api.excelFormats()).length) break;await new Promise(r=>setTimeout(r,30));}
+        if(!(await api.excelFormats()).length) throw Error($('message').textContent || '格式未保存');
       })()`);
       await shot("Excel列映射");
       output=path.join(evidence,"设备参数格式.xlsx");
@@ -68,10 +70,10 @@ app.on("web-contents-created",(_,web)=>{
       filled.getWorksheet("资料").addRow(["防火墙","访问控制\n日志检索",0]);
       selectedFile=path.join(evidence,"填写后的设备参数.xlsx");
       await filled.xlsx.writeFile(selectedFile);
-      await js(`(async()=>{$("closeModal").click();$("manageExcelFormat").click();
-        await wait(()=>$("modal").open && $("excelFormatForm"));
+      await js(`(async()=>{const previous=$("excelFormatForm");$("closeModal").click();$("manageExcelFormat").click();
+        await wait(()=>$("modal").open && $("excelFormatForm")!==previous);
         const choice=$("excelFormatForm").elements.preset;
-        choice.selectedIndex=1;choice.dispatchEvent(new Event("change",{bubbles:true}));
+        choice.selectedIndex=1;choice.dispatchEvent(new Event("change",{bubbles:true})); if($("excelFormatError").textContent) throw Error(JSON.stringify({options:[...choice.options].map(o=>o.text),map:$("excelMapping").innerText,error:$("excelFormatError").textContent}));
       })()`);
       await js(`(async()=>{$("excelFormatForm").querySelector('[value="apply"]').click();await wait(()=>state.importRows.length===1 && !$("modal").open);
         if(state.importRows[0].stars!==0 || !state.importRows[0].content.includes(String.fromCharCode(10)))throw Error("Excel 换行或星级错误");
@@ -99,3 +101,4 @@ app.on("web-contents-created",(_,web)=>{
   });
 });
 require(process.env.EB_PACKAGED_ENTRY || "../electron/main.cjs");
+

@@ -57,8 +57,12 @@ app.on("web-contents-created",(_,web)=>{
       })()`);
       await shot("Excel列映射");
       output=path.join(evidence,"设备参数格式.xlsx");
+      fs.rmSync(output,{force:true});
       await js(`$("excelFormatForm").querySelector('[value="export"]').click()`);
-      for(let i=0;i<100&&!fs.existsSync(output);i++) await new Promise(r=>setTimeout(r,30));
+      for(let i=0;i<100;i++){
+        try { if(new Zip(output).getEntry("xl/workbook.xml")) break; } catch {}
+        await new Promise(r=>setTimeout(r,30));
+      }
       const filled=new Excel.Workbook();
       await filled.xlsx.readFile(output);
       filled.getWorksheet("资料").addRow(["防火墙","访问控制\n日志检索",0]);

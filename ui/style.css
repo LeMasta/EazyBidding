@@ -1284,3 +1284,5 @@ body > .product-navigation {
 }
 body > .product-navigation .tree { overflow: auto; min-height: 0; }
 body > main { flex: 1; }
+
+body:not([data-view="library"]) #toggleProductDirectory, body > .product-navigation[hidden] { display: none; }

@@ -26,13 +26,14 @@
         </button>
       <button id="dataNav" class="nav" data-view="data"><span>设置</span></button>
       </nav>
+      <button id="toggleProductDirectory" class="nav" aria-expanded="true" aria-controls="productDirectory">收起产品目录</button>
       <div class="sidebar-bottom">
         <button id="recycle" class="nav" data-view="recycle">
           <span>回收站</span></button
         >
       </div>
     </aside>
-      <section class="product-navigation" aria-label="产品目录"><div class="directory-heading">
+      <section id="productDirectory" class="product-navigation" aria-label="产品目录"><div class="directory-heading">
         <span class="nav-label">产品目录</span><button id="manageCatalog" class="button small">管理目录</button
         ><button id="resetTree" class="icon-button" title="查看全部产品">
           ↺
@@ -48,11 +49,7 @@
       </div>
       <header>
         <div>
-          <div id="eyebrow" class="eyebrow">PARAMETER LIBRARY</div>
           <h1 id="heading">参数库</h1>
-          <p id="subtitle">
-            集中维护产品参数，将可靠的产品能力转化为标准化文档。
-          </p>
         </div>
         <div id="headerActions" class="inline">
           <button id="import" class="button">导入资料</button
@@ -172,7 +169,7 @@
         <section id="importStart" class="panel upload-panel">
           <div class="upload-symbol">↥</div>
           <h2>把已有资料整理为参数条目</h2>
-          <p>选择 Word 或 Excel，软件在本地识别内容。确认前不会写入参数库。</p>
+          <p>选择 Word 或 Excel 文件</p>
           <button id="manageExcelFormat" class="button">管理导入格式</button><button id="downloadImportTemplate" class="button">下载标准导入模板（Excel）</button>
           <button id="chooseImport" class="button primary">
             选择 Word / Excel 文件</button

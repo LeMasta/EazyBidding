@@ -302,36 +302,23 @@ async function resetFilters() {
   await refresh();
 }
 const viewInfo = {
-  library: [
-    "参数库",
-    "PARAMETER LIBRARY",
-    "集中维护产品参数，将可靠的产品能力转化为标准化文档。",
-  ],
-  recycle: [
-    "回收站",
-    "RECYCLE BIN",
-    "删除的参数可在这里恢复，原有证明材料会一同保留。",
-  ],
-  import: [
-    "导入中心",
-    "IMPORT CENTER",
-    "从已有资料中提取参数，校正后再写入本地资料库。",
-  ],
-  preview: [
-    "文档工作台",
-    "DOCUMENT WORKSPACE",
-    "组合条目、调整内容，生成适合当前项目的标准化文档。",
-  ],
-  directory: ["资料库管理", "", ""],
-  data: [
-    "设置",
-    "DATA & BACKUP",
-    "分享资料、保留备份，让本地参数库安全有序地流转。",
-  ],
+  library: "参数库", recycle: "回收站", import: "导入中心",
+  preview: "文档工作台", directory: "资料库管理", data: "设置",
 };
+let libraryScroll = 0;
+action("toggleProductDirectory", () => {
+  const panel = $("productDirectory");
+  panel.hidden = !panel.hidden;
+  const toggle = $("toggleProductDirectory");
+  toggle.setAttribute("aria-expanded", String(!panel.hidden));
+  toggle.textContent = panel.hidden ? "选择产品" : "收起产品目录";
+  if (!panel.hidden) $("findProduct").focus();
+});
 async function navigate(view) {
   if (state.view === "directory" && !leaveDirectoryEdit()) return false;
   if (!(await closeEditor())) return false;
+  const main = document.querySelector("main");
+  if (state.view === "library" && view !== "library") libraryScroll = main.scrollTop;
   const switchedTrash = currentDeleted() !== (view === "recycle");
   state.view = view;
   document.body.dataset.view = view;
@@ -348,11 +335,9 @@ async function navigate(view) {
   document
     .querySelectorAll(".nav")
     .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-  const [heading, eyebrow, subtitle] = viewInfo[view];
+  const heading = viewInfo[view];
   $("heading").textContent = heading;
   $("breadcrumb").textContent = heading;
-  $("eyebrow").textContent = eyebrow;
-  $("subtitle").textContent = subtitle;
   $("headerActions").hidden = view !== "library";
   $("metrics").hidden = view === "recycle";
   if (switchedTrash) {
@@ -372,7 +357,7 @@ async function navigate(view) {
     catalog();
     await refresh();
   }
-  document.querySelector("main").scrollTop = 0;
+  main.scrollTop = view === "library" ? libraryScroll : 0;
   return true;
 }
 for (const [id, view] of Object.entries({
@@ -628,7 +613,7 @@ function renderFiles(row, readonly) {
             `<div class="attachment"><button type="button" class="attachment-name" data-file="${esc(a.id)}">${esc(a.name)}</button>${readonly ? "" : `<button type="button" class="icon-button" data-remove="${esc(a.id)}" title="移除附件">×</button>`}</div>`,
         )
         .join("")
-    : '<div class="attachment-empty">暂无证明材料，点击“添加文件”关联本地资料。</div>';
+    : '<div class="attachment-empty">暂无证明材料</div>';
   $("files")
     .querySelectorAll("[data-file]")
     .forEach(
@@ -1185,7 +1170,7 @@ function share(ids, label) {
   if (!ids.length) throw Error("当前范围没有可分享的参数");
   modal(
     "分享参数库",
-    `<p>${esc(label)}，共 ${ids.length} 条参数。证明材料会随资料包一同保存，对方无需匹配文件路径。</p><label class="option-row"><input id="shareFiles" type="checkbox" checked>包含证明材料</label><label class="option-row"><input id="shareNotes" type="checkbox">包含内部备注</label><label class="option-row"><input id="shareStars" type="checkbox" checked>包含推荐指数</label><div class="modal-actions"><button id="confirmExport" class="button primary">导出 .ebid 资料包</button></div>`,
+    `<p>${esc(label)}，共 ${ids.length} 条参数。</p><label class="option-row"><input id="shareFiles" type="checkbox" checked>包含证明材料</label><label class="option-row"><input id="shareNotes" type="checkbox">包含内部备注</label><label class="option-row"><input id="shareStars" type="checkbox" checked>包含推荐指数</label><div class="modal-actions"><button id="confirmExport" class="button primary">导出 .ebid 资料包</button></div>`,
   );
   action("confirmExport", () =>
     busy($("confirmExport"), "正在打包…", async () => {

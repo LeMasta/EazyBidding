@@ -6,6 +6,7 @@ const Excel=require("exceljs");
 const Zip=require("adm-zip");
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"eb019-"));
 app.setPath("userData",root);
+app.commandLine.appendSwitch("force-device-scale-factor", process.env.EB_NARROW ? "1.5" : "1");
 const evidence=path.resolve("release/acceptance-019");
 fs.mkdirSync(evidence,{recursive:true});
 const source=path.join(root,"source.xlsx");
@@ -19,8 +20,9 @@ app.on("web-contents-created",(_,web)=>{
   web.once("did-finish-load",async()=>{
     try{
       await book.xlsx.writeFile(source);
+      web.getOwnerBrowserWindow().setSize(process.env.EB_NARROW ? 1050 : 1450, process.env.EB_NARROW ? 700 : 800);
       const js=code=>web.executeJavaScript(code);
-      const shot=async name=>fs.writeFileSync(path.join(evidence,name+".png"),(await web.capturePage()).toPNG());
+      const shot=async name=>fs.writeFileSync(path.join(evidence,(process.env.EB_NARROW?"150-":"100-")+name+".png"),(await web.capturePage()).toPNG());
       await js(`(async()=>{
         window.wait=async predicate=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(r=>setTimeout(r,30));}throw Error("界面等待超时")};
         await wait(()=>$("settingsVersion").textContent==="v0.1.9");
@@ -46,6 +48,13 @@ app.on("web-contents-created",(_,web)=>{
         const rows=await api.list("",{},false);
         if(rows.length!==2 || rows.find(x=>x.id===entry.id).content!=="原参数" ||
            rows.find(x=>x.id===b.id).content!=="修改后的新参数") throw Error("编辑写入边界错误");
+      })()`);
+      await js(`(async()=>{
+        const toggle=$("toggleProductDirectory");
+        toggle.click();
+        await wait(()=>!$("productDirectory").getClientRects().length);
+        toggle.click();
+        await wait(()=>$("productDirectory").getClientRects().length);
       })()`);
       await shot("参数库");
       await js(`(async()=>{ $("importNav").click(); await wait(()=>$("chooseImport").getClientRects().length);
@@ -79,6 +88,22 @@ app.on("web-contents-created",(_,web)=>{
         if(state.importRows[0].stars!==0 || !state.importRows[0].content.includes(String.fromCharCode(10)))throw Error("Excel 换行或星级错误");
       })()`);
       await shot("导入校正");
+      selectedFile=path.join(root,"检测报告.txt");
+      fs.writeFileSync(selectedFile,"隔离验收附件");
+      await js(`(async()=>{
+        $("confirmImport").click();
+        await wait(()=>state.all.some(row=>row.content.includes("日志检索")));
+        $("library").click();
+        await wait(()=>$("libraryView").getClientRects().length);
+        const imported=state.all.find(row=>row.content.includes("日志检索"));
+        $("tree").querySelector('[data-product="防火墙"][data-line=""]').click();
+        await wait(()=>document.querySelector('[data-edit="'+imported.id+'"]'));
+        document.querySelector('[data-edit="'+imported.id+'"]').click();
+        await wait(()=>$("addFiles")?.getClientRects().length);
+        $("addFiles").click();
+        await wait(()=>$("files").textContent.includes("检测报告.txt"));
+        $("closeEditor").click();
+      })()`);
       await js(`(async()=>{ $("previewNav").click();await wait(()=>$("manageWordLayout").getClientRects().length);
         $("manageWordLayout").click();await wait(()=>$("modal").open && $("wordLayoutForm"));
         const form=$("wordLayoutForm");form.elements.title.value="技术条款模板";form.elements.shade.checked=true;
@@ -90,10 +115,38 @@ app.on("web-contents-created",(_,web)=>{
       })()`);
       for(const [name,layout] of [["技术条款","firstLayout"],["功能分类","secondLayout"]]){
         output=path.join(evidence,name+".docx");
-        await js(`api.word({layoutId:${layout},title:"设备要求",rows:Array.from({length:42},(_,i)=>({product:"防火墙",category:"访问控制",content:("要求"+(i+1)+" ").repeat(i%2?100:10),requirement:"提供证明"}))})`);
+        fs.rmSync(output,{force:true});
+        await js(`(async()=>{
+          $("custom").value="layout:"+${layout};
+          $("title").value="设备要求";
+          state.docRows=Array.from({length:42},(_,i)=>({product:"防火墙",category:"访问控制",content:("要求"+(i+1)+" ").repeat(i%2?100:10),requirement:"提供证明"}));
+          renderPreview();
+          $("message").textContent=""; $("word").click();
+          await wait(()=>$("message").textContent.includes("Word 文档已导出"));
+        })()`);
         const xml=new Zip(output).readAsText("word/document.xml");
         if(!xml.includes("设备要求") || !xml.includes("w:tblHeader") || xml.includes("功能分类")!==(name==="功能分类"))throw Error("导出模板字段错误");
       }
+      await js(`(async()=>{$("saveTask").click();await wait(()=>state.taskId);})()`);
+      output=path.join(root,"完整备份.ebid");
+      await js(`(async()=>{$("dataNav").click();await wait(()=>$("backup").getClientRects().length);
+        $("backup").click();await wait(()=>$("message").textContent.includes("完整备份已保存"));})()`);
+      selectedFile=output;
+      await js(`(async()=>{
+        const format=(await api.excelFormats())[0];
+        await api.saveExcelFormat({...format,name:"备份之后改名"});
+        const entries=await api.wordLayouts();
+        await api.saveWordLayout({...entries.list[0],name:"备份之后改名"},false);
+        $("restoreBackup").click();
+        await wait(()=>$("askConfirm")?.getClientRects().length);
+        $("askConfirm").click();
+        await wait(()=>$("message").textContent.includes("完整备份已恢复"));
+        if((await api.excelFormats())[0].name!=="设备参数格式" ||
+           (await api.wordLayouts()).list.some(layout=>layout.name==="备份之后改名") ||
+           !(await api.list("",{},false)).some(row=>row.attachments.some(file=>file.name==="检测报告.txt")))
+          throw Error("备份未恢复模板或附件");
+      })()`);
+      fs.writeFileSync(path.join(evidence,"fixture-path.txt"),path.join(root,"library"));
       fs.rmSync(path.join(evidence,"error.txt"),{force:true});
       fs.writeFileSync(path.join(evidence,"result.txt"),"PASS: 创建保留原条目、非库页收回目录宽度、Excel 自定义映射与 0 星、两份 Word 导出 XML。\n");
       app.exit(0);
@@ -101,4 +154,5 @@ app.on("web-contents-created",(_,web)=>{
   });
 });
 require(process.env.EB_PACKAGED_ENTRY || "../electron/main.cjs");
+
 

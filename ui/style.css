@@ -1226,3 +1226,12 @@ body[data-view="recycle"] #libraryView .filter-row :is(#line, #product) { displa
 #libraryView th { color: #47586c; }
 #libraryView tbody td { padding-block: 12px; }
 #pendingProof { margin: 6px 0; }
+
+.proof-command { padding: 8px 18px; border-bottom: 1px solid var(--border); }
+.proof-command ul { max-height: 70px; overflow: auto; }
+.catalog-tree, .catalog-tree ul { list-style: none; }
+#libraryView table { table-layout: fixed; }
+#libraryView th:nth-child(2) { width: 44%; }
+#libraryView th:nth-child(3) { width: 24%; }
+#libraryView th:nth-child(4) { width: 9%; }
+#libraryView td { overflow-wrap: anywhere; }

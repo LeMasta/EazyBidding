@@ -56,11 +56,13 @@ app.whenReady().then(() => {
   win.loadFile(path.join(__dirname, "../ui/index.html"));
   handle("list", (q, f, deleted) => store.search(q, f, deleted));
   let pendingFiles = [];
+  handle("clearProof", () => { pendingFiles = []; });
   handle("pickProof", async () => {
     const result = await dialog.showOpenDialog(win, { properties: ["openFile", "multiSelections"] });
     if (result.canceled) return null;
-    pendingFiles = result.filePaths;
-    return pendingFiles.map(file => path.basename(file));
+    const firstIndex = pendingFiles.length;
+    pendingFiles.push(...result.filePaths);
+    return result.filePaths.map((file, offset) => ({ index: firstIndex + offset, name: path.basename(file) }));
   });
   handle("save", (row, indices = []) => {
     if (!Array.isArray(indices) || indices.some(index => !Number.isInteger(index) || !pendingFiles[index]))
@@ -201,6 +203,12 @@ app.whenReady().then(() => {
     store.flush();
     return t;
   });
+  handle("importTemplate", async () => {
+    const file = await savePath("EazyBidding-参数导入模板.xlsx", "xlsx");
+    if (!file) return false;
+    await require("./import.cjs").writeImportTemplate(file);
+    return true;
+  });
   handle("excel", async (ids) => {
     const file = await savePath("参数库.xlsx", "xlsx");
     if (!file) return;
@@ -265,8 +273,12 @@ app.whenReady().then(() => {
         TableCell,
         WidthType,
       } = require("docx");
-      const cell = (text) =>
-        new TableCell({ children: [new Paragraph(String(text || ""))] });
+      const cell = (text, index) =>
+        new TableCell({
+          width: { size: [7, 18, 50, 25][index], type: WidthType.PERCENTAGE },
+          margins: { top: 90, bottom: 90, left: 100, right: 100 },
+          children: String(text ?? "").split(/\r?\n/).map(line => new Paragraph(line)),
+        });
       const doc = new Document({
         sections: [
           {
@@ -279,6 +291,7 @@ app.whenReady().then(() => {
                 width: { size: 100, type: WidthType.PERCENTAGE },
                 rows: [
                   new TableRow({
+                    tableHeader: true,
                     children: ["序号", "产品", "参数内容", "参数要求"].map(
                       cell,
                     ),

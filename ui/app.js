@@ -454,6 +454,7 @@ async function closeEditor() {
   )
     return false;
   setDrawer(false);
+  await api.clearProof();
   state.drawerDirty = false;
   return true;
 }
@@ -493,7 +494,7 @@ async function openEditor(row) {
   state.drawerDirty = false;
   const readonly = currentDeleted() && !!r.id;
   $("detail").innerHTML =
-    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : r.id ? "编辑参数" : "新增参数"}</h2><p class="muted">${readonly ? "恢复后可继续编辑" : "带 * 为必填项，修改后点击保存"}</p></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm"><div class="drawer-body"><section class="form-section"><div class="form-section-title">产品归属</div><div class="form-grid">${["line", "product", "category", "level"].map(catalogField).join("")}</div></section><section class="form-section"><div class="form-section-title">参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${field("stars", r.stars)}</div>${field("notes", r.notes)}</section><section class="form-section"><div class="form-section-title">证明材料</div>${r.id ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : '<button type="button" id="saveAndAttach" class="button small">选择证明材料</button><ul id="pendingProof"></ul>'}</section></div><div class="drawer-footer">${r.id && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : '<button type="button" id="saveNext" class="button">保存并新增</button><button id="saveEdit" class="button primary">保存参数</button>'}</div></form>`;
+    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : r.id ? "编辑参数" : "新增参数"}</h2><p class="muted">${readonly ? "恢复后可继续编辑" : "带 * 为必填项，修改后点击保存"}</p></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm">${!r.id ? '<div class="proof-command"><button type="button" id="saveAndAttach" class="button small">添加证明材料</button><ul id="pendingProof"></ul></div>' : ""}<div class="drawer-body"><section class="form-section"><details ${r.product ? "" : "open"}><summary>归属 · ${[r.line, r.product, r.category].filter(Boolean).map(esc).join(" › ") || "请选择产品"} · 更改归属</summary><div class="form-grid">${["line", "product", "category"].map(catalogField).join("")}</div></details></section><section class="form-section"><div class="form-section-title">参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${catalogField("level")}${field("stars", r.stars)}</div><details><summary>内部备注</summary>${field("notes", r.notes)}</details></section><section class="form-section"><div class="form-section-title">证明材料</div>${r.id ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : ""}</section></div><div class="drawer-footer">${r.id && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : '<button type="button" id="saveNext" class="button">保存并新增</button><button id="saveEdit" class="button primary">保存参数</button>'}</div></form>`;
   const form = $("editForm");
   function fill(key, values, selected, empty) {
     const select = form.elements[key];
@@ -594,7 +595,7 @@ async function openEditor(row) {
     action("saveAndAttach", async () => {
       const names = await api.pickProof();
       if (!names) return;
-      pending = names.map((name, index) => ({ name, index }));
+      pending.push(...names);
       state.drawerDirty = true;
       renderPending();
     });
@@ -611,7 +612,7 @@ async function openEditor(row) {
         await openEditor(state.all.find((x) => x.id === r.id));
       });
   }
-  setTimeout(() => $("editForm").querySelector("[name=product]")?.focus(), 20);
+  setTimeout(() => $("editForm").querySelector(r.product ? "[name=content]" : "[name=product]")?.focus(), 20);
 }
 function renderFiles(row, readonly) {
   $("files").innerHTML = row.attachments.length
@@ -722,6 +723,7 @@ function renderPreview() {
   $("docProducts").textContent = state.docRows.length
     ? unique(state.docRows.map((r) => r.product)).join(" / ")
     : "从参数库勾选条目，加入本次文档。";
+  $("backToLibrary").hidden = !state.docRows.length;
   $("saveTask").disabled = !state.docRows.length;
   $("word").disabled = !state.docRows.length;
   $("previewRows").innerHTML = state.docRows.length
@@ -911,7 +913,7 @@ function renderImport() {
   $("imports").innerHTML = data
     .map(
       (r, i) =>
-        `<div class="import-item" data-import-index="${i}"><span class="item-num">${i + 1}</span><div><div class="import-fields"><input data-key="line" aria-label="产品线" placeholder="产品线" value="${esc(r.line)}"><input data-key="product" aria-label="产品名称" placeholder="产品名称 *" value="${esc(r.product)}"><input data-key="category" aria-label="功能分类" placeholder="功能分类（可空）" value="${esc(r.category)}"><select data-key="stars" aria-label="推荐指数">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${Number(r.stars ?? 1) === n ? "selected" : ""}>${"★".repeat(n)}</option>`).join("")}</select><button class="icon-button" data-remove-row="${i}" title="移除候选条目">×</button></div><div class="import-content"><label class="field">参数内容 *<textarea data-key="content">${esc(r.content)}</textarea></label><label class="field">参数要求<textarea data-key="requirement">${esc(r.requirement)}</textarea></label></div><div class="invalid-note"></div></div></div>`,
+        `<div class="import-item" data-import-index="${i}"><span class="item-num">${i + 1}</span><div><div class="import-fields"><input data-key="line" aria-label="产品线" placeholder="产品线" value="${esc(r.line)}"><input data-key="product" aria-label="产品名称" placeholder="产品名称 *" value="${esc(r.product)}"><input data-key="category" aria-label="功能分类" placeholder="功能分类（可空）" value="${esc(r.category)}"><select data-key="stars" aria-label="推荐指数">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${Number(r.stars ?? 1) === n ? "selected" : ""}>${"★".repeat(n)}</option>`).join("")}</select><button class="icon-button" data-remove-row="${i}" title="移除候选条目">×</button></div><div class="import-content"><label class="field">参数内容 *<textarea data-key="content">${esc(r.content)}</textarea></label><label class="field">参数要求<textarea data-key="requirement">${esc(r.requirement)}</textarea></label></div>${r.source ? `<small>来源 ${esc(r.source)}</small>` : ""}${r.proofHint ? `<p class="muted">待关联本地材料 · ${esc(r.proofHint)}</p>` : ""}<div class="invalid-note"></div></div></div>`,
     )
     .join("");
   $("imports")
@@ -955,6 +957,9 @@ async function chooseImport() {
     toast(`识别到 ${result.length} 条，请检查产品归属与条款内容`);
   });
 }
+action("downloadImportTemplate", async () => {
+  if (await api.importTemplate()) toast("Excel 导入模板已保存");
+});
 action("chooseImport", chooseImport);
 action("cancelImport", chooseImport);
 action("applyDefaults", () => {

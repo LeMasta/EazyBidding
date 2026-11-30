@@ -11,8 +11,9 @@ fs.mkdirSync(evidence,{recursive:true});
 const source=path.join(root,"source.xlsx");
 const book=new Excel.Workbook();
 book.addWorksheet("资料").addRows([["设备型号","技术指标","推荐"],["防火墙","访问控制\n日志检索",0]]);
-dialog.showOpenDialog=async()=>({canceled:false,filePaths:[source]});
+dialog.showOpenDialog=async()=>({canceled:false,filePaths:[selectedFile]});
 let output;
+let selectedFile=source;
 dialog.showSaveDialog=async()=>({canceled:false,filePath:output});
 app.on("web-contents-created",(_,web)=>{
   web.once("did-finish-load",async()=>{
@@ -35,6 +36,17 @@ app.on("web-contents-created",(_,web)=>{
         const rows=await api.list("",{},false);
         if(rows.length!==2 || rows.find(x=>x.id===entry.id).content!=="原参数")throw Error("创建覆盖了既有参数");
       })()`);
+      await js(`(async()=>{
+        const b=(await api.list("",{},false)).find(x=>x.id!==entry.id);
+        document.querySelector('[data-edit="'+b.id+'"]').click();
+        await wait(()=>$("saveEdit")?.textContent==="保存修改");
+        $("editForm").elements.content.value="修改后的新参数";
+        $("saveEdit").click();
+        await wait(()=>$("detail").hidden);
+        const rows=await api.list("",{},false);
+        if(rows.length!==2 || rows.find(x=>x.id===entry.id).content!=="原参数" ||
+           rows.find(x=>x.id===b.id).content!=="修改后的新参数") throw Error("编辑写入边界错误");
+      })()`);
       await shot("参数库");
       await js(`(async()=>{ $("importNav").click(); await wait(()=>$("chooseImport").getClientRects().length);
         if(document.querySelector(".product-navigation").getClientRects().length)throw Error("产品目录仍占空间");
@@ -47,9 +59,21 @@ app.on("web-contents-created",(_,web)=>{
       output=path.join(evidence,"设备参数格式.xlsx");
       await js(`$("excelFormatForm").querySelector('[value="export"]').click()`);
       for(let i=0;i<100&&!fs.existsSync(output);i++) await new Promise(r=>setTimeout(r,30));
+      const filled=new Excel.Workbook();
+      await filled.xlsx.readFile(output);
+      filled.getWorksheet("资料").addRow(["防火墙","访问控制\n日志检索",0]);
+      selectedFile=path.join(evidence,"填写后的设备参数.xlsx");
+      await filled.xlsx.writeFile(selectedFile);
+      await js(`(async()=>{$("closeModal").click();$("manageExcelFormat").click();
+        await wait(()=>$("modal").open && $("excelFormatForm"));
+        const choice=$("excelFormatForm").elements.preset;
+        choice.selectedIndex=1;choice.dispatchEvent(new Event("change",{bubbles:true}));
+      })()`);
       await js(`(async()=>{$("excelFormatForm").querySelector('[value="apply"]').click();await wait(()=>state.importRows.length===1 && !$("modal").open);
         if(state.importRows[0].stars!==0 || !state.importRows[0].content.includes(String.fromCharCode(10)))throw Error("Excel 换行或星级错误");
-        $("previewNav").click();await wait(()=>$("manageWordLayout").getClientRects().length);
+      })()`);
+      await shot("导入校正");
+      await js(`(async()=>{ $("previewNav").click();await wait(()=>$("manageWordLayout").getClientRects().length);
         $("manageWordLayout").click();await wait(()=>$("modal").open && $("wordLayoutForm"));
         const form=$("wordLayoutForm");form.elements.title.value="技术条款模板";form.elements.shade.checked=true;
       })()`);
@@ -64,6 +88,7 @@ app.on("web-contents-created",(_,web)=>{
         const xml=new Zip(output).readAsText("word/document.xml");
         if(!xml.includes("设备要求") || !xml.includes("w:tblHeader") || xml.includes("功能分类")!==(name==="功能分类"))throw Error("导出模板字段错误");
       }
+      fs.rmSync(path.join(evidence,"error.txt"),{force:true});
       fs.writeFileSync(path.join(evidence,"result.txt"),"PASS: 创建保留原条目、非库页收回目录宽度、Excel 自定义映射与 0 星、两份 Word 导出 XML。\n");
       app.exit(0);
     }catch(e){fs.writeFileSync(path.join(evidence,"error.txt"),e.stack);app.exit(1);}

@@ -303,7 +303,7 @@ async function resetFilters() {
 }
 const viewInfo = {
   library: "参数库", recycle: "回收站", import: "导入中心",
-  preview: "文档工作台", directory: "资料库管理", data: "设置",
+  preview: "文档工作台", wordDesigner: "Word 输出模板设计", directory: "资料库管理", data: "设置",
 };
 let libraryScroll = 0;
 action("toggleProductDirectory", () => {
@@ -315,6 +315,8 @@ action("toggleProductDirectory", () => {
   if (!panel.hidden) $("findProduct").focus();
 });
 async function navigate(view) {
+  if (state.view === "wordDesigner" && view !== "wordDesigner" && state.wordLayoutDirty &&
+      !(await ask("放弃模板修改？", "当前模板有未保存的修改。", "放弃修改"))) return false;
   if (state.view === "directory" && !leaveDirectoryEdit()) return false;
   if (!(await closeEditor())) return false;
   const main = document.querySelector("main");
@@ -327,6 +329,7 @@ async function navigate(view) {
     recycle: "libraryView",
     import: "importView",
     preview: "previewView",
+    wordDesigner: "wordDesignerView",
     data: "dataView",
     directory: "directoryView",
   }))
@@ -334,7 +337,7 @@ async function navigate(view) {
       $(id).hidden = key !== (view === "recycle" ? "library" : view);
   document
     .querySelectorAll(".nav")
-    .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+    .forEach((b) => b.classList.toggle("active", b.dataset.view === (view === "wordDesigner" ? "preview" : view)));
   const heading = viewInfo[view];
   $("heading").textContent = heading;
   $("breadcrumb").textContent = heading;
@@ -531,18 +534,10 @@ async function renderParameterForm(mode, row) {
         : await api.update(r.id, r.version, data);
       state.drawerDirty = false;
       await load();
-      $("line").value = saved.line;
-      catalog();
-      $("product").value = saved.product;
-      catalog();
-      $("category").value = saved.category;
-      for (const id of ["search", "level", "stars"]) $(id).value = "";
-      state.page = 1;
-      await refresh();
       form.onsubmit = event => event.preventDefault();
       setDrawer(false);
       document.querySelector(`[data-edit="${CSS.escape(saved.id)}"]`)?.scrollIntoView({ block: "nearest" });
-      toast("参数已保存");
+      toast(mode === "create" ? "已创建参数" : "已保存修改");
     }); } finally { submitting = false; }
   };
   if (readonly) {
@@ -799,7 +794,12 @@ action("manageWordLayout", async () => {
   const standard = ["no","product","content","requirement"].map((key,i)=>({key,title:names[key],width:[7,18,50,25][i]}));
   const columns = current?.columns || standard;
   const keys = [...columns.map(col=>col.key),...Object.keys(names).filter(key=>!columns.some(col=>col.key===key))];
-  modal("Word 输出模板设计", `<form id="wordLayoutForm">
+  if (!(await navigate("wordDesigner"))) return;
+  state.wordLayoutDirty = false;
+  $("wordDesignerView").classList.remove("show-word-preview");
+  $("wordDesignerView").innerHTML = `<div class="word-designer">
+    <form id="wordLayoutForm">
+    <div class="word-designer-options"><h2>页面设置</h2>
     <label>名称 <input name="title" required value="${esc(current?.name || "自定义参数表")}"></label>
     <label>纸张方向 <select name="orientation"><option value="portrait">纵向</option><option value="landscape" ${current?.landscape?"selected":""}>横向</option></select></label>
     <label>页边距（厘米） <input name="margin" type="number" min="1" max="4" step=".01" value="${current?.margin ?? 2.54}"></label>
@@ -807,32 +807,67 @@ action("manageWordLayout", async () => {
     <label>字号（磅） <input name="size" type="number" min="8" max="24" value="${current?.size ?? 11}"></label>
     <label><input name="shade" type="checkbox" ${current?.shade?"checked":""}>表头底色</label>
     <label><input name="repeat" type="checkbox" ${current?.repeat===false?"":"checked"}>跨页重复表头</label>
+    </div><div class="word-designer-columns"><h2>输出列</h2>
     <table><thead><tr><th>输出字段</th><th>列标题</th><th>相对列宽</th><th>顺序</th></tr></thead>
     <tbody>${keys.map(key=>{const col=columns.find(item=>item.key===key);return `<tr data-key="${key}">
       <td><label><input type="checkbox" ${col?"checked":""}>${names[key]}</label></td>
       <td><input aria-label="${names[key]}列标题" value="${esc(col?.title || names[key])}"></td>
       <td><input aria-label="${names[key]}列宽" type="number" min="1" max="100" value="${col?.width ?? 15}"></td>
       <td><button type="button" data-move="-1" aria-label="上移${names[key]}">↑</button><button type="button" data-move="1" aria-label="下移${names[key]}">↓</button></td></tr>`;}).join("")}</tbody></table>
-    <div id="wordLayoutPreview"></div>
+    </div><footer class="word-designer-actions"><button type="button" id="cancelWordLayout" class="button">返回文档工作台</button>
     <label><input type="checkbox" name="defaultTemplate">设为默认</label>
-    <button class="button primary" value="save">保存模板</button>${current?'<button class="button" value="copy">另存为</button>':""}</form>`);
+    <button class="button primary" value="save">保存模板</button>${current?'<button class="button" value="copy">另存为</button>':""}</footer></form>
+    <aside class="word-preview-pane" aria-label="版式预览">
+      <div class="word-preview-title"><h2>版式预览</h2><button type="button" id="wordPreviewToggle" class="button small">预览</button></div>
+      <div id="wordLayoutPreview"></div>
+    </aside></div>`;
   const form = $("wordLayoutForm");
   const getColumns = () => [...form.querySelectorAll("[data-key]")].flatMap(row=>{
     const [enabled,title,width] = row.querySelectorAll("input");
     return enabled.checked ? [{key:row.dataset.key,title:title.value,width:Number(width.value)}] : [];
   });
   const preview = () => {
-    const cols=getColumns();
-    const sample=state.docRows[0] || {product:"下一代防火墙",category:"访问控制",content:"支持按用户与应用配置策略",requirement:"提供功能截图"};
-    $("wordLayoutPreview").innerHTML = `<table><thead><tr>${cols.map(col=>`<th width="${col.width}%">${esc(col.title)}</th>`).join("")}</tr></thead><tbody><tr>${cols.map(col=>`<td>${esc(col.key==="no"?1:col.key==="attachments"?(sample.attachments || []).map(file=>file.name).join("、"):sample[col.key])}</td>`).join("")}</tr></tbody></table>`;
+    const cols = getColumns();
+    const values = form.elements;
+    const display = $("wordLayoutPreview");
+    const samples = state.docRows.length ? state.docRows.slice(0, 5) : [
+      {product:"下一代防火墙",category:"访问控制",level:"重要",content:"支持按用户、应用与服务配置访问控制策略。\n支持记录命中规则并检索关联日志。",requirement:"提供功能截图",stars:2},
+      {product:"日志审计平台",category:"日志归档",content:"支持按时间范围检索归档日志，并导出查询结果。",requirement:"提供检测报告",stars:0},
+    ];
+    const total = cols.reduce((sum,col)=>sum+Math.max(1,col.width),0);
+    const header = `<thead><tr>${cols.map(col=>`<th>${esc(col.title)}</th>`).join("")}</tr></thead>`;
+    const row = (sample,index)=>`<tr>${cols.map(col=>`<td>${esc(col.key==="no"?index+1:
+      col.key==="attachments"?(sample.attachments||[]).map(file=>file.name).join("、"):sample[col.key])}</td>`).join("")}</tr>`;
+    display.innerHTML = cols.length ? [false,true].map(continuation=>`<section class="word-paper" aria-label="${continuation?"续页示意":"首页示意"}">
+      ${continuation?'<small class="word-continuation">续页示意</small>':`<h3>${esc($("title").value || "招标技术参数")}</h3>`}
+      <table><colgroup>${cols.map(()=>"<col>").join("")}</colgroup>${!continuation||values.repeat.checked?header:""}
+      <tbody>${(continuation?samples.slice(-1):samples).map((sample,index)=>row(sample,continuation?samples.length:index)).join("")}</tbody></table>
+    </section>`).join("") : '<p class="muted">选择要输出的字段</p>';
+    const landscape = values.orientation.value === "landscape";
+    const margin = Math.min(4, Math.max(1, values.margin.valueAsNumber || 2.54));
+    const size = Math.min(24, Math.max(8, values.size.valueAsNumber || 11));
+    for (const paper of display.querySelectorAll(".word-paper")) {
+      paper.classList.toggle("landscape", landscape);
+      paper.classList.toggle("shaded", values.shade.checked);
+      paper.style.setProperty("--page-margin", `${margin / (landscape ? 29.7 : 21) * 100}%`);
+      paper.style.setProperty("--page-font", values.font.value);
+      paper.style.setProperty("--page-size", String(size));
+      paper.querySelectorAll("col").forEach((col,index)=>{col.style.width=`${Math.max(1,cols[index].width)*100/total}%`;});
+    }
   };
-  form.oninput = preview;
+  action("cancelWordLayout", () => navigate("preview"));
+  action("wordPreviewToggle", () => {
+    const active = $("wordDesignerView").classList.toggle("show-word-preview");
+    $("wordPreviewToggle").textContent = active ? "返回设置" : "预览";
+  });
+  form.oninput = () => { state.wordLayoutDirty = true; preview(); };
   form.onclick = event => {
     const button=event.target.closest("[data-move]");
     if (!button) return;
     const row=button.closest("tr");
     if (button.dataset.move==="-1") row.previousElementSibling?.before(row);
     else row.nextElementSibling?.after(row);
+    state.wordLayoutDirty = true;
     preview();
   };
   form.onsubmit = event => {
@@ -845,7 +880,8 @@ action("manageWordLayout", async () => {
         shade:values.shade.checked,repeat:values.repeat.checked},values.defaultTemplate.checked);
       await loadWordLayouts("layout:"+id);
       state.docDirty=true;
-      closeModal();
+      state.wordLayoutDirty = false;
+      await navigate("preview");
     });
   };
   preview();

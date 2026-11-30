@@ -7,7 +7,7 @@ const Zip=require("adm-zip");
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"eb019-"));
 app.setPath("userData",root);
 app.commandLine.appendSwitch("force-device-scale-factor", process.env.EB_NARROW ? "1.5" : "1");
-const evidence=path.resolve("release/acceptance-019");
+const evidence=path.resolve("release/acceptance-020");
 fs.mkdirSync(evidence,{recursive:true});
 const source=path.join(root,"source.xlsx");
 const book=new Excel.Workbook();
@@ -22,11 +22,12 @@ app.on("web-contents-created",(_,web)=>{
       await book.xlsx.writeFile(source);
       web.getOwnerBrowserWindow().setSize(process.env.EB_NARROW ? 1050 : 1450, process.env.EB_NARROW ? 700 : 800);
       const js=code=>web.executeJavaScript(code);
-      const shot=async name=>fs.writeFileSync(path.join(evidence,(process.env.EB_NARROW?"150-":"100-")+name+".png"),(await web.capturePage()).toPNG());
+      const shot=async name=>!process.env.EB_SKIP_SCREENSHOTS && fs.writeFileSync(path.join(evidence,(process.env.EB_NARROW?"150-":"100-")+name+".png"),(await web.capturePage()).toPNG());
       await js(`(async()=>{
         window.wait=async predicate=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(r=>setTimeout(r,30));}throw Error("界面等待超时")};
-        await wait(()=>$("settingsVersion").textContent==="v0.1.9");
+        await wait(()=>$("settingsVersion").textContent==="v0.1.10");
         window.entry=await api.create({line:"网络",product:"防火墙",category:"安全",content:"原参数",notes:"内部",stars:0});
+        await api.editCatalog({field:"product",line:"网络",names:["交换机"]});
         await load();
         $("tree").querySelector("[data-product]").click();
         await wait(()=>$("product").value==="防火墙");
@@ -48,6 +49,21 @@ app.on("web-contents-created",(_,web)=>{
         const rows=await api.list("",{},false);
         if(rows.length!==2 || rows.find(x=>x.id===entry.id).content!=="原参数" ||
            rows.find(x=>x.id===b.id).content!=="修改后的新参数") throw Error("编辑写入边界错误");
+      })()`);
+      await js(`(async()=>{
+        $("search").value="原参数";
+        await refresh();
+        $("new").click();
+        await wait(()=>$("saveEdit")?.textContent==="创建参数" && !$("detail").hidden);
+        $("editForm").elements.product.value="交换机";
+        $("editForm").elements.product.dispatchEvent(new Event("change"));
+        $("editForm").elements.content.value="跨产品新增";
+        $("saveEdit").click();
+        await wait(()=>$("detail").hidden);
+        if($("product").value!=="防火墙" || $("search").value!=="原参数" ||
+          state.rows.length!==1 || state.rows[0].id!==entry.id ||
+          !(await api.list("",{},false)).some(row=>row.product==="交换机"&&row.content==="跨产品新增"))
+          throw Error("新增改变了原产品范围或搜索条件");
       })()`);
       await js(`(async()=>{
         const toggle=$("toggleProductDirectory");
@@ -105,13 +121,28 @@ app.on("web-contents-created",(_,web)=>{
         $("closeEditor").click();
       })()`);
       await js(`(async()=>{ $("previewNav").click();await wait(()=>$("manageWordLayout").getClientRects().length);
-        $("manageWordLayout").click();await wait(()=>$("modal").open && $("wordLayoutForm"));
+        $("manageWordLayout").click();await wait(()=>state.view==="wordDesigner" && $("wordLayoutForm")?.getClientRects().length);
         const form=$("wordLayoutForm");form.elements.title.value="技术条款模板";form.elements.shade.checked=true;
+        form.elements.orientation.value="landscape";
+        form.elements.repeat.checked=false;
+        form.dispatchEvent(new Event("input"));
+        if(!$("wordLayoutPreview").querySelector(".word-paper.landscape.shaded") ||
+           $("wordLayoutPreview").querySelectorAll("thead").length!==1)throw Error("预览未响应页面设置");
+        form.elements.orientation.value="portrait";
+        form.elements.repeat.checked=true;
+        form.dispatchEvent(new Event("input"));
+        if($("wordPreviewToggle").getClientRects().length) {
+          $("wordPreviewToggle").click();
+          await wait(()=>$("wordLayoutPreview").getClientRects().length);
+        }
       })()`);
       await shot("Word模板设计");
-      await js(`(async()=>{$("wordLayoutForm").querySelector('[value="save"]').click();await wait(()=>!$("modal").open);window.firstLayout=$("custom").value.slice(7);
-        $("manageWordLayout").click();await wait(()=>$("modal").open && $("wordLayoutForm"));const form=$("wordLayoutForm");form.elements.title.value="功能分类模板";form.elements.orientation.value="landscape";
-        form.querySelector('[data-key="category"] input').click();form.querySelector('[value="copy"]').click();await wait(()=>!$("modal").open);window.secondLayout=$("custom").value.slice(7);
+      await js(`(async()=>{if(!$("wordLayoutForm").getClientRects().length){
+        $("wordPreviewToggle").click();await wait(()=>$("wordLayoutForm").getClientRects().length);
+      }})()`);
+      await js(`(async()=>{$("wordLayoutForm").querySelector('[value="save"]').click();await wait(()=>state.view==="preview");window.firstLayout=$("custom").value.slice(7);
+        $("manageWordLayout").click();await wait(()=>state.view==="wordDesigner" && $("wordLayoutForm")?.getClientRects().length);const form=$("wordLayoutForm");form.elements.title.value="功能分类模板";form.elements.orientation.value="landscape";
+        form.querySelector('[data-key="category"] input').click();form.querySelector('[value="copy"]').click();await wait(()=>state.view==="preview");window.secondLayout=$("custom").value.slice(7);
       })()`);
       for(const [name,layout] of [["技术条款","firstLayout"],["功能分类","secondLayout"]]){
         output=path.join(evidence,name+".docx");
@@ -148,11 +179,9 @@ app.on("web-contents-created",(_,web)=>{
       })()`);
       fs.writeFileSync(path.join(evidence,"fixture-path.txt"),path.join(root,"library"));
       fs.rmSync(path.join(evidence,"error.txt"),{force:true});
-      fs.writeFileSync(path.join(evidence,"result.txt"),"PASS: 创建保留原条目、非库页收回目录宽度、Excel 自定义映射与 0 星、两份 Word 导出 XML。\n");
+      fs.writeFileSync(path.join(evidence,"result.txt"),"PASS: 跨产品新增保留浏览范围，Word 实时预览与两种模板导出通过，Excel 与备份回归通过。\n");
       app.exit(0);
     }catch(e){fs.writeFileSync(path.join(evidence,"error.txt"),e.stack);app.exit(1);}
   });
 });
 require(process.env.EB_PACKAGED_ENTRY || "../electron/main.cjs");
-
-

@@ -7,7 +7,7 @@ const Zip=require("adm-zip");
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"eb019-"));
 app.setPath("userData",root);
 app.commandLine.appendSwitch("force-device-scale-factor", process.env.EB_NARROW ? "1.5" : "1");
-const evidence=path.resolve("release/acceptance-021");
+const evidence=path.resolve("release/acceptance-022");
 fs.mkdirSync(evidence,{recursive:true});
 const source=path.join(root,"source.xlsx");
 const book=new Excel.Workbook();
@@ -25,11 +25,11 @@ app.on("web-contents-created",(_,web)=>{
       const shot=async name=>!process.env.EB_SKIP_SCREENSHOTS && fs.writeFileSync(path.join(evidence,(process.env.EB_NARROW?"150-":"100-")+name+".png"),(await web.capturePage()).toPNG());
       await js(`(async()=>{
         window.wait=async predicate=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(r=>setTimeout(r,30));}throw Error("界面等待超时")};
-        await wait(()=>$("settingsVersion").textContent==="v0.1.11");
+        await wait(()=>$("settingsVersion").textContent==="v0.1.12");
         window.entry=await api.create({line:"网络",product:"防火墙",category:"安全",content:"原参数",notes:"内部",stars:0});
         await api.editCatalog({field:"product",line:"网络",names:["交换机"]});
         await load();
-        $("tree").querySelector("[data-product]").click();
+        $("tree").querySelector('[data-product]:not([data-product=""])').click();
         await wait(()=>$("product").value==="防火墙");
         $("new").click();
         await wait(()=>$("saveEdit")?.textContent==="创建参数");

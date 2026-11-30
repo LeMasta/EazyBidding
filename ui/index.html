@@ -11,11 +11,6 @@
   </head>
   <body data-view="library">
     <aside class="sidebar">
-      <div class="brand">
-
-        <div>EazyBidding</div>
-      </div>
-      <div class="nav-label">工作空间</div>
       <nav>
         <button id="library" class="nav active" data-view="library">
           <span>参数库</span><small id="libraryCount">0</small></button
@@ -24,10 +19,8 @@
         ><button id="previewNav" class="nav" data-view="preview">
           <span>文档工作台</span><small id="count">0</small>
         </button>
-      <button id="dataNav" class="nav" data-view="data"><span>设置</span></button>
       </nav>
-      <button id="toggleProductDirectory" class="nav" aria-expanded="true" aria-controls="productDirectory">收起产品目录</button>
-      <div class="sidebar-bottom">
+      <div class="sidebar-bottom"><button id="dataNav" class="nav" data-view="data"><span>设置</span></button>
         <button id="recycle" class="nav" data-view="recycle">
           <span>回收站</span></button
         >
@@ -35,11 +28,10 @@
     </aside>
       <section id="productDirectory" class="product-navigation" aria-label="产品目录"><div class="directory-heading">
         <span class="nav-label">产品目录</span><button id="manageCatalog" class="button small">管理目录</button
-        ><button id="resetTree" class="icon-button" title="查看全部产品">
-          ↺
-        </button>
+        >
       </div>
       <input id="findProduct" type="search" aria-label="查找产品线或产品" placeholder="查找产品线或产品"><div id="tree" class="tree"></div></section>
+    <div id="directoryBoundary"><button id="toggleProductDirectory" class="text-button" aria-expanded="true" aria-controls="productDirectory">收起目录</button><div id="directoryResize" role="separator" tabindex="0" aria-label="调整产品目录宽度" aria-orientation="vertical"></div></div>
     <main>
       <div class="topbar">
         <span
@@ -83,8 +75,8 @@
               <span id="stats" class="muted"></span>
             </div>
             <div class="inline">
-              <button id="export" class="button small">分享参数库</button
-              ><button id="excel" class="button small">导出 Excel</button><button id="generate" class="button small" disabled>生成文档</button><button id="new" class="button primary small">新增参数</button>
+              <details class="library-more"><summary>更多操作</summary><button id="export" class="button small">分享参数库</button
+              ><button id="excel" class="button small">导出 Excel</button></details><button id="new" class="button primary small">新增参数</button>
             </div>
           </div>
           <div class="filter-area library-toolbar">
@@ -98,9 +90,9 @@
                 />
               </div>
               <select id="sort" aria-label="排序">
-                <option value="updated">最近更新</option>
-                <option value="stars">推荐指数优先</option>
-                <option value="product">按产品排序</option>
+                <option value="updated">组内最近更新</option>
+                <option value="stars">组内推荐指数优先</option>
+                <option value="product">组内按正文排序</option>
               </select>
             </div>
             <div class="filter-row">
@@ -120,7 +112,7 @@
             <span id="selected"></span
             ><button id="unselect" class="text-button">取消选择</button>
             <div class="spacer"></div>
-            <button id="addToDoc" class="button primary small">
+            <button id="generate" class="button primary small">导出 Word</button><button id="addToDoc" class="button small">
               ＋ 加入文档清单</button
             ><button id="batch" class="button small">批量修改</button
             ><button id="trash" class="button small danger">移入回收站</button
@@ -145,7 +137,7 @@
           </div>
           <div id="empty" class="empty-state"></div>
           <div class="table-footer">
-            <span id="tableHint">勾选条目可批量维护或加入文档清单</span>
+            <span id="tableHint"></span>
             <div class="inline">
               <span id="pageInfo"></span
               ><button id="prevPage" class="button small">上一页</button

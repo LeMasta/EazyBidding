@@ -1327,3 +1327,35 @@ body[data-view="wordDesigner"] main > header { padding-block: 10px; }
   .word-designer { height: 100%; }
   .word-preview-pane, #wordLayoutForm { overflow: auto; }
 }
+
+body > .sidebar { background: #e9eef5; padding: 18px 10px; border-right: 1px solid #cdd8e5; }
+.sidebar-bottom { margin-top: auto; }
+.sidebar .nav { min-height: 42px; font-weight: 600; }
+.sidebar .nav:hover, .tree button:hover { background: #dce8f7; }
+body > .product-navigation { background: #f7f9fc; border-right: 0; }
+.product-navigation .directory-heading { margin: 0 0 10px; }
+.product-navigation .tree h5 { color: #4e6077; font-size: 13px; margin: 18px 0 5px; }
+.product-navigation .tree button { min-height: 35px; text-align: left; overflow-wrap: anywhere; }
+#directoryBoundary { flex: 0 0 8px; position: relative; background: #dfe7f0; z-index: 3; }
+body:not([data-view="library"]) #directoryBoundary { display: none; }
+#directoryResize { height: 100%; cursor: col-resize; touch-action: none; }
+#toggleProductDirectory { position: absolute; z-index: 1; top: 6px; left: 4px; white-space: nowrap; font-size: 11px; }
+body:has(#productDirectory[hidden]) #libraryView .panel-header { padding-top: 30px; }
+#libraryView .panel-header h2 { font-size: 23px; }
+#libraryView .parameter-product th { background: #e4edf7; color: #173351; font-size: 16px; padding: 10px 14px; }
+#libraryView .parameter-product small { color: #55697e; font-weight: 400; margin-left: 6px; }
+#libraryView .parameter-group th { color: #163c60; font-size: 14px; background: #edf3fa; border-left: 3px solid #658bb3; }
+#rows tr[data-id]:hover { background: #f2f7fd; }
+#rows tr.selected { background: #dfecfc; }
+#rows td { overflow-wrap: anywhere; }
+#libraryView .panel { position: relative; }
+#selectionBar { position: sticky; bottom: 0; z-index: 4; order: 10; background: #e7f0fc; flex-wrap: wrap; }
+#libraryView > .panel { display: flex; flex-direction: column; }
+.library-more { position: relative; }
+.library-more summary { cursor: pointer; padding: 7px; }
+.library-more[open] { z-index: 5; }
+.library-more[open] button { display: block; width: 100%; }
+#pageInfo + button[disabled], #pageInfo + button[disabled] + button[disabled] { opacity: .55; }
+
+#rows .just-saved { animation: saved-highlight 1.6s ease-out; }
+@keyframes saved-highlight { from { background: #d2e8fc; } }

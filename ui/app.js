@@ -219,10 +219,24 @@ async function refresh() {
     sort === "stars"
       ? (a, b) => b.stars - a.stars
       : sort === "product"
-        ? (a, b) => a.product.localeCompare(b.product, "zh-CN")
+        ? (a, b) => a.content.localeCompare(b.content, "zh-CN")
         : (a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)),
   );
-  state.rows = rows;
+  const products = new Map();
+  for (const row of rows) {
+    const key = JSON.stringify([row.line || "", row.product]);
+    if (!products.has(key)) products.set(key, new Map());
+    const groups = products.get(key);
+    const category = row.category || "";
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push(row);
+  }
+  state.groupedCategories = new Set();
+  state.rows = [...products.entries()].flatMap(([key, groups]) => {
+    const categories = [...groups.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, "zh-CN"));
+    if (categories.length) state.groupedCategories.add(key);
+    return [...categories, ""].flatMap(category => groups.get(category) || []);
+  });
   state.page = Math.max(
     1,
     Math.min(state.page, Math.ceil(rows.length / state.size) || 1),
@@ -238,20 +252,21 @@ function visibleRows() {
 function renderRows() {
   const rows = visibleRows(),
     deleted = currentDeleted();
-  const groups = new Map();
-  for (const row of rows) {
-    const heading = $("product").value
-      ? row.category
-      : [row.line, row.product, row.category].filter(Boolean).join(" / ");
-    if (!groups.has(heading)) groups.set(heading, []);
-    groups.get(heading).push(row);
-  }
   const renderRow = (r) =>
     `<tr data-id="${esc(r.id)}" class="${state.selected.has(r.id) ? "selected" : ""}"><td class="check-col"><input type="checkbox" data-select="${esc(r.id)}" aria-label="选择 ${esc(r.product)} 参数" ${state.selected.has(r.id) ? "checked" : ""}></td><td><div class="excerpt">${esc(r.content)}</div></td><td>${esc(r.requirement || "—")}</td><td>${esc(r.level || "—")}</td><td><span class="stars">${"★".repeat(r.stars)}<span class="muted">${"☆".repeat(3 - r.stars)}</span></span></td><td><span class="attachment-count">${r.attachments.length ? r.attachments.length + " 份" : "—"}</span></td><td class="row-actions"><button data-edit="${esc(r.id)}">${deleted ? "查看" : "编辑"} →</button></td></tr>`;
-  $("rows").innerHTML = [...groups].map(([heading, items]) =>
-    (heading ? `<tr class="parameter-group"><th colspan="7">${esc(heading)}</th></tr>` : "") +
-    items.map(renderRow).join("")
-  ).join("");
+  let previousProduct, previousCategory;
+  $("rows").innerHTML = rows.map(row => {
+    const key = JSON.stringify([row.line || "", row.product]);
+    const newProduct = previousProduct !== key;
+    const category = row.category || "";
+    const productHeading = newProduct && !$("product").value
+      ? `<tr class="parameter-product"><th colspan="7">${esc(row.product)} <small>${esc(row.line || "")}</small></th></tr>` : "";
+    const categoryHeading = state.groupedCategories?.has(key) && (newProduct || previousCategory !== category)
+      ? `<tr class="parameter-group"><th colspan="7">${esc(category || "未分类")}</th></tr>` : "";
+    previousProduct = key;
+    previousCategory = category;
+    return productHeading + categoryHeading + renderRow(row);
+  }).join("");
   for (const button of $("rows").querySelectorAll("[data-edit]")) {
     button.onclick = () => run(() => openExistingParameter(state.all.find(row => row.id === button.dataset.edit)));
   }
@@ -291,11 +306,17 @@ function renderRows() {
     rows.some((r) => state.selected.has(r.id)) && !$("all").checked;
   for (const id of ["addToDoc", "batch", "trash"]) $(id).hidden = deleted;
   $("restore").hidden = !deleted;
-  $("generate").hidden = $("new").hidden = deleted;
+  $("generate").hidden = deleted || documentPicking;
+  $("new").hidden = deleted;
   $("generate").disabled = !state.selected.size;
+  $("backToLibrary").hidden = !state.docRows.length;
+  $("addToDoc").textContent = documentPicking ? `添加 ${state.selected.size} 条并返回文档` : "加入文档清单";
+  $("clear").hidden = !["search", "category", "level", "stars"].some(id => $(id).value);
+  $("pageInfo").parentElement.hidden = state.rows.length <= state.size;
+  $("search").placeholder = $("product").value ? "搜索当前产品的参数" : "搜索全部参数";
 }
 async function resetFilters() {
-  for (const k of ["search", "line", "product", "category", "level", "stars"])
+  for (const k of ["search", "category", "level", "stars"])
     $(k).value = "";
   state.page = 1;
   catalog();
@@ -306,13 +327,41 @@ const viewInfo = {
   preview: "文档工作台", wordDesigner: "Word 输出模板设计", directory: "资料库管理", data: "设置",
 };
 let libraryScroll = 0;
+let documentPicking = false;
+let documentScroll = 0;
+const directoryPanel = $("productDirectory");
+const resize = $("directoryResize");
+function setDirectoryWidth(width) {
+  const bounded = Math.min(390, Math.max(180, width));
+  directoryPanel.style.flexBasis = bounded + "px";
+  localStorage.setItem("directoryWidth", bounded);
+}
+setDirectoryWidth(Number(localStorage.getItem("directoryWidth")) || 218);
+resize.onpointerdown = event => resize.setPointerCapture(event.pointerId);
+resize.onpointermove = event => {
+  if (resize.hasPointerCapture(event.pointerId))
+    setDirectoryWidth(event.clientX - directoryPanel.getBoundingClientRect().left);
+};
+resize.onkeydown = event => {
+  if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  setDirectoryWidth(directoryPanel.offsetWidth + (event.key === "ArrowLeft" ? -12 : 12));
+};
+async function pickDocumentParameters() {
+  documentScroll = document.querySelector("main").scrollTop;
+  if (await navigate("library")) {
+    documentPicking = true;
+    state.selected.clear();
+    renderRows();
+  }
+}
 action("toggleProductDirectory", () => {
   const panel = $("productDirectory");
   panel.hidden = !panel.hidden;
   const toggle = $("toggleProductDirectory");
   toggle.setAttribute("aria-expanded", String(!panel.hidden));
   toggle.textContent = panel.hidden ? "选择产品" : "收起产品目录";
-  if (!panel.hidden) $("findProduct").focus();
+  resize.hidden = panel.hidden;
 });
 async function navigate(view) {
   if (state.view === "wordDesigner" && view !== "wordDesigner" && state.wordLayoutDirty &&
@@ -322,6 +371,7 @@ async function navigate(view) {
   const main = document.querySelector("main");
   if (state.view === "library" && view !== "library") libraryScroll = main.scrollTop;
   const switchedTrash = currentDeleted() !== (view === "recycle");
+  if (view !== "library") documentPicking = false;
   state.view = view;
   document.body.dataset.view = view;
   for (const [key, id] of Object.entries({
@@ -371,13 +421,9 @@ for (const [id, view] of Object.entries({
   previewNav: "preview",
   openDoc: "preview",
   dataNav: "data",
-  backToLibrary: "library",
 }))
   action(id, () => navigate(view));
-action("resetTree", async () => {
-  await navigate("library");
-  await resetFilters();
-});
+action("backToLibrary", pickDocumentParameters);
 action("clear", resetFilters);
 action("unselect", () => {
   state.selected.clear();
@@ -536,8 +582,30 @@ async function renderParameterForm(mode, row) {
       await load();
       form.onsubmit = event => event.preventDefault();
       setDrawer(false);
-      document.querySelector(`[data-edit="${CSS.escape(saved.id)}"]`)?.scrollIntoView({ block: "nearest" });
+      const locate = () => {
+        const index = state.rows.findIndex(row => row.id === saved.id);
+        if (index < 0) return false;
+        state.page = Math.floor(index / state.size) + 1;
+        renderRows();
+        const row = document.querySelector(`[data-id="${CSS.escape(saved.id)}"]`);
+        row?.scrollIntoView({block: "nearest"});
+        row?.classList.add("just-saved");
+        return true;
+      };
       toast(mode === "create" ? "已创建参数" : "已保存修改");
+      if (mode === "create" && !locate()) {
+        const button = document.createElement("button");
+        button.className = "text-button";
+        button.textContent = "查看新条目";
+        button.onclick = () => run(async () => {
+          $("line").value = saved.line || "";
+          catalog();
+          $("product").value = saved.product;
+          await resetFilters();
+          locate();
+        });
+        $("message").append(" ", button);
+      }
     }); } finally { submitting = false; }
   };
   if (readonly) {
@@ -720,7 +788,7 @@ function renderPreview() {
         )
         .join("")
     : '<div class="panel empty-state"><div class="empty-symbol">▧</div><h3>先选参数，再生成文档</h3><p>到参数库勾选需要的条目，点击“加入文档清单”。<br>回到这里调整顺序、编辑内容并导出 Word。</p><button id="emptyDocAdd" class="button primary">从参数库添加 →</button></div>';
-  if ($("emptyDocAdd")) action("emptyDocAdd", () => navigate("library"));
+  if ($("emptyDocAdd")) action("emptyDocAdd", pickDocumentParameters);
   for (const key of ["content", "requirement"])
     $("previewRows")
       .querySelectorAll(`[data-${key}]`)
@@ -769,7 +837,12 @@ function addToDocument() {
       : "所选参数已在文档清单中",
   );
 }
-action("addToDoc", addToDocument);
+action("addToDoc", async () => {
+  const returnToDocument = documentPicking;
+  addToDocument();
+  if (returnToDocument && await navigate("preview"))
+    document.querySelector("main").scrollTop = documentScroll;
+});
 let wordLayouts = [];
 async function loadWordLayouts(select) {
   const {list, defaultId} = await api.wordLayouts();
@@ -978,7 +1051,14 @@ function validImport(r) {
 }
 function validateImport() {
   const missing = state.importRows.filter((r) => !validImport(r)).length;
-  $("importSummary").textContent = `识别到 ${state.importRows.length} 条`;
+  const known = new Set(state.all.filter(row => !row.deleted).map(importKey));
+  let duplicate = 0;
+  for (const row of state.importRows.filter(validImport)) {
+    const key = importKey(row);
+    if (known.has(key)) duplicate++;
+    known.add(key);
+  }
+  $("importSummary").textContent = `可入库 ${state.importRows.length - missing - duplicate} 条 · 待确认 ${missing} 条 · 重复 ${duplicate} 条`;
   $("importValidation").textContent = missing
     ? `${missing} 条缺少产品名称或参数内容，请补充后入库。`
     : state.importRows.length

@@ -1339,8 +1339,6 @@ body > .product-navigation { background: #f7f9fc; border-right: 0; }
 #directoryBoundary { flex: 0 0 8px; position: relative; background: #dfe7f0; z-index: 3; }
 body:not([data-view="library"]) #directoryBoundary { display: none; }
 #directoryResize { height: 100%; cursor: col-resize; touch-action: none; }
-#toggleProductDirectory { position: absolute; z-index: 1; top: 6px; left: 4px; white-space: nowrap; font-size: 11px; }
-body:has(#productDirectory[hidden]) #libraryView .panel-header { padding-top: 30px; }
 #libraryView .panel-header h2 { font-size: 23px; }
 #libraryView .parameter-product th { background: #e4edf7; color: #173351; font-size: 16px; padding: 10px 14px; }
 #libraryView .parameter-product small { color: #55697e; font-weight: 400; margin-left: 6px; }
@@ -1359,3 +1357,8 @@ body:has(#productDirectory[hidden]) #libraryView .panel-header { padding-top: 30
 
 #rows .just-saved { animation: saved-highlight 1.6s ease-out; }
 @keyframes saved-highlight { from { background: #d2e8fc; } }
+
+#libraryView .panel-header > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+#toggleProductDirectory { position: static; padding: 5px 8px; white-space: nowrap; }
+.library-menu-items { position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; min-width: max-content; display: grid; gap: 4px; padding: 6px; border: 1px solid #cdd8e5; border-radius: 6px; background: #fff; box-shadow: 0 6px 16px #182d4426; }
+.library-more:not([open]) .library-menu-items { display: none; }

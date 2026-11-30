@@ -7,7 +7,7 @@ const Zip=require("adm-zip");
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"eb019-"));
 app.setPath("userData",root);
 app.commandLine.appendSwitch("force-device-scale-factor", process.env.EB_NARROW ? "1.5" : "1");
-const evidence=path.resolve("release/acceptance-022");
+const evidence=path.resolve("release/acceptance-023");
 fs.mkdirSync(evidence,{recursive:true});
 const source=path.join(root,"source.xlsx");
 const book=new Excel.Workbook();
@@ -25,7 +25,23 @@ app.on("web-contents-created",(_,web)=>{
       const shot=async name=>!process.env.EB_SKIP_SCREENSHOTS && fs.writeFileSync(path.join(evidence,(process.env.EB_NARROW?"150-":"100-")+name+".png"),(await web.capturePage()).toPNG());
       await js(`(async()=>{
         window.wait=async predicate=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(r=>setTimeout(r,30));}throw Error("界面等待超时")};
-        await wait(()=>$("settingsVersion").textContent==="v0.1.12");
+        await wait(()=>$("settingsVersion").textContent==="v0.1.13");
+        const toolbar = $("listHeading").closest(".panel-header");
+        const table = $("rows").closest("table");
+        const summary = toolbar.querySelector("summary");
+        for (const expanded of [true, false]) {
+          if (!$("productDirectory").hidden !== expanded) $("toggleProductDirectory").click();
+          const toggle = $("toggleProductDirectory").getBoundingClientRect();
+          const title = $("listHeading").getBoundingClientRect();
+          if (toggle.right > title.left && title.right > toggle.left && toggle.bottom > title.top && title.bottom > toggle.top)
+            throw Error("目录开关覆盖标题");
+          const before = [toolbar.offsetHeight, table.getBoundingClientRect().top].join();
+          summary.click();
+          if (!summary.parentElement.open || before !== [toolbar.offsetHeight, table.getBoundingClientRect().top].join())
+            throw Error("菜单打开改变了标题栏或表格位置");
+          summary.click();
+        }
+        $("toggleProductDirectory").click();
         window.entry=await api.create({line:"网络",product:"防火墙",category:"安全",content:"原参数",notes:"内部",stars:0});
         await api.editCatalog({field:"product",line:"网络",names:["交换机"]});
         await load();

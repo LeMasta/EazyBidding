@@ -31,7 +31,7 @@
         >
       </div>
       <input id="findProduct" type="search" aria-label="查找产品线或产品" placeholder="查找产品线或产品"><div id="tree" class="tree"></div></section>
-    <div id="directoryBoundary"><button id="toggleProductDirectory" class="text-button" aria-expanded="true" aria-controls="productDirectory">收起目录</button><div id="directoryResize" role="separator" tabindex="0" aria-label="调整产品目录宽度" aria-orientation="vertical"></div></div>
+    <div id="directoryBoundary"><div id="directoryResize" role="separator" tabindex="0" aria-label="调整产品目录宽度" aria-orientation="vertical"></div></div>
     <main>
       <div class="topbar">
         <span
@@ -71,12 +71,12 @@
         <section class="panel">
           <div class="panel-header">
             <div>
-              <h2 id="listHeading">全部参数</h2>
+              <button id="toggleProductDirectory" class="text-button" aria-expanded="true" aria-controls="productDirectory">收起目录</button><h2 id="listHeading">全部参数</h2>
               <span id="stats" class="muted"></span>
             </div>
             <div class="inline">
-              <details class="library-more"><summary>更多操作</summary><button id="export" class="button small">分享参数库</button
-              ><button id="excel" class="button small">导出 Excel</button></details><button id="new" class="button primary small">新增参数</button>
+              <details class="library-more"><summary>更多操作</summary><div class="library-menu-items"><button id="export" class="button small">分享参数库</button
+              ><button id="excel" class="button small">导出 Excel</button></div></details><button id="new" class="button primary small">新增参数</button>
             </div>
           </div>
           <div class="filter-area library-toolbar">

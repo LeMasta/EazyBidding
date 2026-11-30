@@ -22,7 +22,12 @@ app.on("web-contents-created", (_, web) => {
         await navigate('library');
         assert(document.querySelectorAll('#new').length === 1, '新增入口重复');
         $('new').click();
+        await wait(() => !!$('firstProduct'));
+        $('firstProduct').elements.line.value = '测试产品线';
+        $('firstProduct').elements.product.value = '测试新增';
+        $('firstProduct').requestSubmit();
         await wait(() => !$('detail').hidden);
+        assert($('editForm').elements.product.value === '测试新增', '建好产品后没有接续新增');
         await closeEditor();
         const data=[
           {line:'网络安全',product:'下一代防火墙',category:'访问控制',content:'支持基于用户、应用与服务的访问控制策略，支持细粒度的安全策略配置。',requirement:'需提供功能截图',stars:3},
@@ -34,6 +39,7 @@ app.on("web-contents-created", (_, web) => {
         ];
         for(const r of data)await api.save(r);
         await load();
+        await resetFilters();
         assert($('rows').querySelectorAll('[data-id]').length===6,'列表未显示已保存参数');
         const productButton = $('tree').querySelector('[data-product="下一代防火墙"]');
         productButton.click();
@@ -55,7 +61,7 @@ app.on("web-contents-created", (_, web) => {
         assert(!$('detail').hidden,'取消放弃后编辑面板意外关闭');
         state.drawerDirty=false;await closeEditor();
         assert((await api.list('',{},false))[0].content===original,'未保存内容污染参数库');
-        await openEditor();$('editForm').elements.product.value='测试新增';$('editForm').elements.content.value='新增后保存测试';$('saveEdit').click();await wait(()=>state.all.some(r=>r.product==='测试新增'));
+        await openEditor();$('editForm').elements.line.value='测试产品线';$('editForm').elements.line.dispatchEvent(new Event('change'));$('editForm').elements.product.value='测试新增';$('editForm').elements.content.value='新增后保存测试';$('saveEdit').click();await wait(()=>state.all.some(r=>r.product==='测试新增'));
         await wait(()=>$('detail').hidden);
         const created=state.all.find(r=>r.product==='测试新增');await api.trash([created.id],true);await load();
         await navigate('recycle');assert(state.rows.length===1,'回收站范围错误');await openEditor(created);assert($('editForm').elements.content.disabled,'回收站仍可编辑');await closeEditor();

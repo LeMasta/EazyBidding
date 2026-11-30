@@ -465,43 +465,61 @@ async function openEditor(row) {
     category: $("category").value,
     stars: 0,
   };
+  const entries = [...state.all.filter(row => !row.deleted || row.id === r.id), ...catalogEntries];
+  if (!entries.some(row => row.product)) {
+    modal("建立首个产品", `<form id="firstProduct">
+      <label class="field">产品线<input name="line" required></label>
+      <label class="field">产品名称<input name="product" required></label>
+      <button class="button primary">建立产品并继续</button>
+    </form>`);
+    $("firstProduct").onsubmit = event => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(event.currentTarget));
+      const line = data.line.trim(), product = data.product.trim();
+      run(async () => {
+        if (!line || !product) throw Error("请输入产品线和产品名称");
+        await api.editCatalog({ field: "product", line, names: [product] });
+        closeModal();
+        await load();
+        await openEditor({ line, product, stars: 0 });
+      });
+    };
+    return;
+  }
+  function catalogField(key) {
+    return `<label class="field">${labels[key]}<select name="${key}" ${key === "product" ? "required" : ""}></select></label>`;
+  }
   state.current = r;
   state.drawerDirty = false;
   const readonly = currentDeleted() && !!r.id;
   $("detail").innerHTML =
-    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : r.id ? "编辑参数" : "新增参数"}</h2><p class="muted">${readonly ? "恢复后可继续编辑" : "带 * 为必填项，修改后点击保存"}</p></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm"><div class="drawer-body"><section class="form-section"><div class="form-section-title">产品归属</div><div class="form-grid">${["line", "product", "category", "level"].map((k) => field(k, r[k], k === "product")).join("")}</div></section><section class="form-section"><div class="form-section-title">参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${field("stars", r.stars)}</div>${field("notes", r.notes)}</section><section class="form-section"><div class="form-section-title">证明材料</div>${r.id ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : '<button type="button" id="saveAndAttach" class="button small">选择证明材料</button><ul id="pendingProof"></ul>'}</section></div><div class="drawer-footer">${r.id && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : '<button type="button" id="saveNext" class="button">保存并新增</button><button id="saveEdit" class="button primary">保存参数</button>'}</div></form>`;
-  for (const k of ["line", "product", "category", "level"]) {
-    const list = document.createElement("datalist");
-    list.id = "suggest-" + k;
-    list.innerHTML = unique(
-      [...state.all, ...catalogEntries]
-        .filter(
-          (x) =>
-            !x.deleted &&
-            (k !== "category" || !r.product || x.product === r.product),
-        )
-        .map((x) => x[k]),
-    )
-      .map((v) => `<option value="${esc(v)}">`)
-      .join("");
-    $("detail").appendChild(list);
+    `<div class="drawer-heading"><div><h2>${readonly ? "已删除的参数" : r.id ? "编辑参数" : "新增参数"}</h2><p class="muted">${readonly ? "恢复后可继续编辑" : "带 * 为必填项，修改后点击保存"}</p></div><button id="closeEditor" class="icon-button" aria-label="关闭编辑面板">×</button></div><form id="editForm"><div class="drawer-body"><section class="form-section"><div class="form-section-title">产品归属</div><div class="form-grid">${["line", "product", "category", "level"].map(catalogField).join("")}</div></section><section class="form-section"><div class="form-section-title">参数与要求</div>${field("content", r.content, true)}${field("requirement", r.requirement)}<div class="form-grid">${field("stars", r.stars)}</div>${field("notes", r.notes)}</section><section class="form-section"><div class="form-section-title">证明材料</div>${r.id ? `<button type="button" id="addFiles" class="button small" ${readonly ? "disabled" : ""}>＋ 添加文件</button><div id="files"></div>` : '<button type="button" id="saveAndAttach" class="button small">选择证明材料</button><ul id="pendingProof"></ul>'}</section></div><div class="drawer-footer">${r.id && !readonly ? '<button type="button" id="copy" class="text-button">复制为新参数</button>' : ""}<div class="spacer"></div><button type="button" id="cancelEdit" class="button">${readonly ? "关闭" : "取消"}</button>${readonly ? "" : '<button type="button" id="saveNext" class="button">保存并新增</button><button id="saveEdit" class="button primary">保存参数</button>'}</div></form>`;
+  const form = $("editForm");
+  function fill(key, values, selected, empty) {
+    const select = form.elements[key];
+    select.innerHTML = `<option value="">${empty}</option>` + unique(values)
+      .map(value => `<option value="${esc(value)}">${esc(value)}</option>`).join("");
+    select.value = selected || "";
+    if (select.selectedIndex < 0) select.value = "";
   }
+  function fillCategories(selected = "") {
+    fill("category", entries.filter(row => (row.line || "") === form.elements.line.value &&
+      row.product === form.elements.product.value).map(row => row.category), selected, "无分类");
+  }
+  function fillProducts(selected = "", category = "") {
+    fill("product", entries.filter(row => (row.line || "") === form.elements.line.value)
+      .map(row => row.product), selected, "请选择产品");
+    fillCategories(category);
+  }
+  fill("line", entries.map(row => row.line), r.line, "未分产品线");
+  fill("level", entries.map(row => row.level), r.level, "未指定");
+  fillProducts(r.product, r.category);
+  form.elements.line.onchange = () => fillProducts();
+  form.elements.product.onchange = () => fillCategories();
   setDrawer(true);
   action("closeEditor", closeEditor);
   action("cancelEdit", closeEditor);
-  $("editForm").oninput = (event) => {
-    state.drawerDirty = true;
-    if (event.target.name === "product") {
-      const product = event.target.value;
-      $("suggest-category").innerHTML = unique(
-        [...state.all, ...catalogEntries]
-          .filter((x) => !x.deleted && x.product === product)
-          .map((x) => x.category),
-      )
-        .map((v) => `<option value="${esc(v)}">`)
-        .join("");
-    }
-  };
+  form.oninput = () => { state.drawerDirty = true; };
   let pending = [];
   const save = async (next) => {
     if (!$("editForm").reportValidity()) return;
@@ -512,12 +530,21 @@ async function openEditor(row) {
       const saved = await api.save({ ...data, id: r.id }, pending.map(file => file.index));
       state.drawerDirty = false;
       await load();
+      $("line").value = saved.line;
+      catalog();
+      $("product").value = saved.product;
+      catalog();
+      $("category").value = saved.category;
+      for (const id of ["search", "level", "stars"]) $(id).value = "";
+      state.page = 1;
+      await refresh();
       if (next)
         await openEditor({
           line: saved.line,
           product: saved.product,
           category: saved.category,
           stars: saved.stars,
+          level: saved.level,
         });
       else {
         setDrawer(false);
@@ -1131,9 +1158,9 @@ function manageDirectory(levels = false) {
     return `<button class="button small" data-catalog-action="${actions.length - 1}">${esc(label)}</button>`;
   }
   function item(name, field, context, children = "") {
-    return `<li><strong>${esc(name || "未分产品线")}</strong>
+    return `<li><details open><summary>${esc(name || "未分产品线")}</summary>
       ${name ? button("改名", field, context, name) + button("删除", field, {...context, remove: true}, name) : ""}
-      ${children}</li>`;
+      ${children}</details></li>`;
   }
   const lines = [...new Set(source.map(row => row.line).filter(line => line !== undefined))];
   const tree = levels
@@ -1155,6 +1182,7 @@ function manageDirectory(levels = false) {
     if (index === undefined) return;
     const operation = actions[Number(index)];
     const host = $("catalogEditor");
+    event.target.after(host);
     host.innerHTML = `<form><label>${operation.remove ? "确认删除「" + esc(operation.old) + "」" : "名称"}</label>
       ${operation.remove ? "" : operation.old ? '<input name="names" required value="' + esc(operation.old) + '">' : '<textarea name="names" required placeholder="每行一个名称"></textarea>'}
       <button class="button primary">确认</button></form>`;

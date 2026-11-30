@@ -1,0 +1,58 @@
+{
+  "name": "eazybidding",
+  "version": "0.1.13",
+  "private": true,
+  "main": "electron/main.cjs",
+  "description": "本地招标参数工作台",
+  "author": "LeMasta",
+  "scripts": {
+    "dev": "electron .",
+    "build": "node scripts/check.cjs",
+    "test": "node --test tests/*.test.cjs",
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "adm-zip": "0.6.1",
+    "docx": "9.5.1",
+    "docxtemplater": "3.66.7",
+    "electron-updater": "6.8.11",
+    "exceljs": "4.4.0",
+    "mammoth": "1.11.0",
+    "pizzip": "3.2.0"
+  },
+  "devDependencies": {
+    "electron": "45.3.4",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.lemasta.eazybidding",
+    "productName": "EazyBidding",
+    "files": [
+      "electron/**/*",
+      "ui/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": "nsis",
+      "artifactName": "EazyBidding-Setup-${version}.${ext}",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "LeMasta",
+      "repo": "EazyBidding"
+    }
+  },
+  "overrides": {
+    "exceljs": {
+      "uuid": "11.1.1"
+    }
+  }
+}

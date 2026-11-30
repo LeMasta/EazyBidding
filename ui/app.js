@@ -166,7 +166,7 @@ function catalog() {
             )
               .map(
                 (product) =>
-                  `<button data-product="${esc(product)}" data-line="${esc(line === "未分产品线" ? "" : line)}" class="${$("product").value === product ? "active" : ""}">${esc(product)}<span>${live.filter((r) => r.product === product && (r.line || "未分产品线") === line).length}</span></button>`,
+                  `<button data-product="${esc(product)}" data-line="${esc(line === "未分产品线" ? "" : line)}" class="${$("product").value === product && $("line").value === (line === "未分产品线" ? "" : line) ? "active" : ""}">${esc(product)}<span>${live.filter((r) => r.product === product && (r.line || "未分产品线") === line).length}</span></button>`,
               )
               .join(""),
         )
@@ -322,6 +322,7 @@ const viewInfo = {
     "DOCUMENT WORKSPACE",
     "组合条目、调整内容，生成适合当前项目的标准化文档。",
   ],
+  directory: ["资料库管理", "", ""],
   data: [
     "设置",
     "DATA & BACKUP",
@@ -329,6 +330,7 @@ const viewInfo = {
   ],
 };
 async function navigate(view) {
+  if (state.view === "directory" && !leaveDirectoryEdit()) return false;
   if (!(await closeEditor())) return false;
   const switchedTrash = currentDeleted() !== (view === "recycle");
   state.view = view;
@@ -339,6 +341,7 @@ async function navigate(view) {
     import: "importView",
     preview: "previewView",
     data: "dataView",
+    directory: "directoryView",
   }))
     if (key !== "recycle")
       $(id).hidden = key !== (view === "recycle" ? "library" : view);
@@ -1185,90 +1188,214 @@ action("generate", async () => {
   addToDocument();
   await navigate("preview");
 });
-function manageDirectory(levels = false) {
-  const source = [...state.all, ...catalogEntries];
-  const actions = [];
-  function button(label, field, context = {}, old) {
-    actions.push({ field, ...context, old });
-    return `<button class="button small" data-catalog-action="${actions.length - 1}">${esc(label)}</button>`;
+let directory = null;
+let directoryEdit = null;
+const directoryLabels = { line: "产品线", product: "产品", category: "分类", level: "级别" };
+function leaveDirectoryEdit() {
+  if (directoryEdit?.value !== undefined && directoryEdit.value !== (directoryEdit.old || "") &&
+      !window.confirm("放弃尚未保存的修改？")) return false;
+  directoryEdit = null;
+  return true;
+}
+async function manageDirectory(levels = false) {
+  const returnScroll = document.querySelector("main").scrollTop;
+  if (!(await navigate("directory"))) return;
+  directory = { levels, returnScroll, line: $("line").value || ($("product").value ? "" : null), product: $("product").value,
+    category: $("category").value, depth: $("product").value ? 2 : $("line").value ? 1 : 0 };
+  renderDirectory();
+}
+function renderDirectory() {
+  const host = $("directoryView");
+  const offsets = directory.offsets ||= {};
+  const scrollKey = list => JSON.stringify([list.dataset.field, list.dataset.parent]);
+  host.querySelectorAll(".directory-list").forEach(list => {
+    if (list.getClientRects().length) offsets[scrollKey(list)] = list.scrollTop;
+  });
+  const source = [...catalogEntries, ...state.all];
+  const { levels, line, product, depth } = directory;
+  const fields = levels ? ["level"] : ["line", "product", "category"];
+  const operations = [];
+  function command(label, action, primary = false) {
+    operations.push(action);
+    return `<button class="button small ${primary ? "primary" : ""}" data-command="${operations.length - 1}">${esc(label)}</button>`;
   }
-  function item(name, field, context, children = "") {
-    return `<li><details open><summary>${esc(name || "未分产品线")}</summary>
-      <div class="catalog-node-actions">${name ? button("改名", field, context, name) + button("删除", field, {...context, remove: true}, name) : ""}
-      ${children.split("<ul>")[0]}</div>${children.includes("<ul>") ? children.slice(children.indexOf("<ul>")) : ""}</details></li>`;
+  function go(action) {
+    if (!leaveDirectoryEdit()) return;
+    action();
+    if (!directoryEdit) renderDirectory();
   }
-  const lines = [...new Set(source.map(row => row.line).filter(line => line !== undefined))];
-  const tree = levels
-    ? unique(source.map(row => row.level)).map(level => item(level, "level", {})).join("")
-    : lines.map(line => {
-      const products = source.filter(row => row.line === line);
-      return item(line, "line", {}, button("添加产品", "product", { line }) + "<ul>" +
-        unique(products.map(row => row.product)).map(product =>
-          item(product, "product", { line }, button("添加分类", "category", { line, product }) + "<ul>" +
-            unique(products.filter(row => row.product === product).map(row => row.category))
-              .map(category => item(category, "category", { line, product })).join("") + "</ul>")
-        ).join("") + "</ul>");
-    }).join("");
-  modal(levels ? "参数级别管理" : "产品目录管理",
-    button(levels ? "新增级别" : "新建产品线", levels ? "level" : "line") +
-    '<ul class="catalog-tree">' + tree + '</ul><div id="catalogEditor"></div>');
-  $("modalBody").onclick = event => {
-    const summary = event.target.closest(".catalog-tree summary");
-    if (summary && !summary.parentElement.classList.contains("catalog-current")) {
-      event.preventDefault();
-      summary.parentElement.open = true;
-      $("modalBody").querySelector(".catalog-current")?.classList.remove("catalog-current");
-      summary.parentElement.classList.add("catalog-current");
+  function scope(field) {
+    return field === "product" ? { line } : field === "category" ? { line, product } : {};
+  }
+  function input(field, mode, old) {
+    directoryEdit = { field, mode, old, value: old || "" };
+    renderDirectory();
+    const control = $("directoryInput");
+    control?.scrollIntoView({ block: "nearest" });
+    control?.focus();
+    control?.select();
+  }
+  function scoped(row, field) {
+    return Object.entries(scope(field)).every(([key, value]) => row[key] === value);
+  }
+  function batchRows(field, value) {
+    const existing = new Set(source.filter(row => scoped(row, field)).map(row => row[field]));
+    const seen = new Set();
+    return value.split(/\r?\n/).map(name => name.trim()).filter(Boolean).map(name => {
+      const status = seen.has(name) ? "粘贴中重复" : existing.has(name) ? "当前范围已有" : "将新增";
+      seen.add(name);
+      return { name, status };
+    });
+  }
+  async function save(field, names, old, migration) {
+    await api.editCatalog({ field, ...scope(field), names, old, migration });
+    directoryEdit = null;
+    if (names.length) directory[field] = names[0];
+    else if (directory[field] === old) directory[field] = field === "line" ? null : "";
+    if (field === "line" || field === "product") {
+      if (!old || !names.length) directory.category = "";
+      if (field === "line" && (!old || !names.length)) directory.product = "";
     }
-    const index = event.target.dataset.catalogAction;
-    if (index === undefined) return;
-    const operation = actions[Number(index)];
-    const host = $("catalogEditor");
-    event.target.after(host);
-    host.innerHTML = `<form><label>${operation.remove ? "确认删除「" + esc(operation.old) + "」" : "名称"}</label>
-      ${operation.remove ? "" : operation.old ? '<input name="names" required value="' + esc(operation.old) + '">' : '<input name="names" required><button type="button" id="pasteCatalog" class="button small">批量粘贴</button>'}
-      <p id="catalogPreview" aria-live="polite"></p><button class="button primary">确认</button></form>`;
-    if ($("pasteCatalog")) $("pasteCatalog").onclick = () => {
-      const input = host.querySelector('[name="names"]');
-      const textarea = document.createElement("textarea");
-      textarea.name = "names";
-      textarea.required = true;
-      textarea.placeholder = "每行一个名称，可粘贴 Excel 一列";
-      textarea.value = input.value;
-      input.replaceWith(textarea);
-      $("pasteCatalog").remove();
-      textarea.focus();
-      textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-    const namesFor = form => operation.remove ? [] : form.elements.names.value.split(/\r?\n/)
-      .map(name => name.trim()).filter(Boolean);
-    const existing = new Set(source.filter(row =>
-      (!("line" in operation) || row.line === operation.line) &&
-      (!("product" in operation) || row.product === operation.product))
-      .map(row => row[operation.field]).filter(Boolean));
-    host.oninput = event => {
-      const names = namesFor(event.target.form);
-      const unique = [...new Set(names)];
-      const known = unique.filter(name => name !== operation.old && existing.has(name));
-      const scope = [operation.line, operation.product].filter(Boolean).join(" › ") || "根级";
-      $("catalogPreview").textContent = `${scope} · 可提交 ${unique.length - known.length} 项 · 输入重复 ${names.length - unique.length} 项 · 已有 ${known.length} 项${known.length ? "（" + known.join("、") + "）" : ""}`;
-    };
-    host.querySelector("form").onsubmit = event => {
-      event.preventDefault();
-      const names = [...new Set(namesFor(event.target))].filter(name => name === operation.old || !existing.has(name));
-      if (!operation.remove && !names.length) return;
-      run(async () => {
-        await api.editCatalog({ ...operation, names });
-        await load();
-        manageDirectory(levels);
-      });
-    };
-    host.scrollIntoView({ block: "nearest" });
-    host.querySelector("input, textarea, button")?.focus();
+    const selected = field !== "level" && old && $("line").value === (field === "line" ? old : line) &&
+      (field === "line" || $("product").value === (field === "product" ? old : product));
+    const filters = ["line", "product", "category"].map(key => $(key).value);
+    if (selected && (field !== "category" || filters[2] === old)) {
+      const index = fields.indexOf(field);
+      filters[index] = names[0] || "";
+      if (!names.length) filters.fill("", index + 1);
+    }
+    const levelFilter = $("level").value === old && field === "level" ? names[0] || "" : $("level").value;
+    await load();
+    ["line", "product", "category", "level"].forEach((key, index) => {
+      $(key).value = [...$(key).options].some(option => option.value === [...filters, levelFilter][index])
+        ? [...filters, levelFilter][index] : "";
+      if (index < 3) catalog();
+    });
+    renderDirectory();
+    const column = host.querySelectorAll(".directory-column")[fields.indexOf(field)];
+    column?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+  }
+  const edit = directoryEdit;
+  function editor(field) {
+    return `<form id="directoryForm" class="directory-edit"><input id="directoryInput" aria-label="${directoryLabels[field]}名称" value="${esc(edit.value)}" required>
+      <button class="button small primary">保存</button><button type="button" id="directoryCancel" class="button small">取消</button>
+      <span id="directoryError" role="status"></span></form>`;
+  }
+  const toolbar = `<div class="directory-toolbar">${command("返回参数库", async () => {
+      if (await navigate("library")) document.querySelector("main").scrollTop = directory.returnScroll || 0;
+    })}<div class="spacer"></div>
+    ${command("产品目录", () => go(() => { directory.levels = false; directory.references = ""; }), !levels)}
+    ${command("参数级别", () => go(() => { directory.levels = true; directory.references = ""; }), levels)}</div>`;
+  if (edit?.mode === "batch") {
+    host.innerHTML = toolbar + `<div class="directory-batch"><h2>批量添加${directoryLabels[edit.field]}</h2>
+      <p>目标 · ${esc(Object.values(scope(edit.field)).join(" › ") || (levels ? "全库参数级别" : "产品目录"))}</p>
+      <form id="directoryForm"><textarea id="directoryInput" aria-label="粘贴 Excel 一列" placeholder="粘贴 Excel 一列">${esc(edit.value)}</textarea>
+      <div id="directoryPreview" class="directory-preview"></div><button id="directorySubmit" class="button primary"></button>
+      <button type="button" id="directoryCancel" class="button">取消</button></form></div>`;
+  } else if (directory.references) {
+    host.innerHTML = toolbar + `<div class="directory-batch"><h2>${esc(directory.references)} · 引用参数</h2>
+      ${command("返回参数级别", () => { directory.references = ""; renderDirectory(); })}
+      <ul>${state.all.filter(row => row.level === directory.references).map(row => `<li>${esc([row.line, row.product, row.category].filter(Boolean).join(" › "))} · ${esc(row.content)}${row.deleted ? "（回收站）" : ""}</li>`).join("")}</ul></div>`;
+  } else {
+    const path = levels ? "" : `<div class="directory-path">${command("产品线", () => go(() => { directory.depth = 0; }))}
+      ${line !== null ? command(line || "未分产品线", () => go(() => { directory.depth = 1; })) : ""}
+      ${product ? command(product, () => go(() => { directory.depth = 2; })) : ""}</div>`;
+    host.innerHTML = toolbar + path + `<div class="directory-columns ${levels ? "levels" : ""}">${fields.map((field, index) => {
+      const label = directoryLabels[field];
+      const ready = field !== "product" && field !== "category" || (field === "product" ? line !== null : product);
+      const title = ({ product: line ? line + "下的产品" : "产品", category: product ? product + "的功能分类" : "功能分类" })[field] || (levels ? "级别名称" : label);
+      const names = unique(source.filter(row => scoped(row, field)).map(row => row[field]));
+      if (field === "line" && source.some(row => row.product && row.line === "")) names.push("");
+      const selected = directory[field];
+      const editing = edit?.field === field && edit.mode === "single";
+      const items = ready ? names.map(name => {
+        if (editing && edit.old === name) return editor(field);
+        const count = state.all.filter(row => scoped(row, field) && row[field] === name && (levels || !row.deleted)).length;
+        return `<div class="directory-row">${command(name || "未分产品线", () => go(() => {
+          if (directory[field] !== name) {
+            directory[field] = name;
+            if (index === 0 && !levels) directory.product = "";
+            if (index < 2 && !levels) directory.category = "";
+          }
+          directory.depth = Math.min(index + 1, 2);
+        })).replace('class="button small "', `class="directory-item" aria-pressed="${selected === name}" title="${esc(name)}"`)}
+        ${levels ? command(count + " 条", () => go(() => { directory.references = name; })) : field === "category" ? `<small>${count} 条参数</small>` : ""}</div>`;
+      }).join("") : "";
+      return `<section class="directory-column ${index === depth || levels ? "current-depth" : ""}">
+        <h2>${esc(title)}${levels ? '<small>使用该级别的参数</small>' : ""}</h2><div class="directory-commands">${ready ? command((levels ? "新增" : "新建") + label, () => go(() => input(field, "single"))) +
+          command("批量添加", () => go(() => input(field, "batch"))) : ""}
+          ${selected && names.includes(selected) ? command("改名", () => go(() => input(field, "single", selected))) +
+          command("删除", () => go(() => input(field, "remove", selected))) : ""}</div>
+        <div class="directory-list" data-field="${field}" data-parent="${esc(JSON.stringify(scope(field)))}">${items || (editing && !edit.old ? "" : `<p class="muted">${!ready ? "请先选择上一级" : field === "category" ? "此产品尚未设置功能分类" : "暂无" + label}</p>`)}
+        ${editing && !edit.old ? editor(field) : ""}</div></section>`;
+    }).join("")}</div>`;
+  }
+  if (edit?.mode === "remove") {
+    const { field, old } = edit;
+    const matches = row => scoped(row, field) && row[field] === old;
+    const count = state.all.filter(matches).length;
+    const children = new Set(source.filter(matches).flatMap(row => field === "line"
+      ? [row.product && JSON.stringify([row.product]), row.category && JSON.stringify([row.product, row.category])]
+      : field === "product" ? [row.category] : []).filter(Boolean)).size;
+    const blocked = field !== "level" && (count || children);
+    host.insertAdjacentHTML("beforeend", `<form id="directoryForm" class="directory-delete"><strong>删除「${esc([...Object.values(scope(field)), old].join(" › "))}」</strong>
+      <p>${count} 条关联参数（含回收站），${children} 个下级目录。${blocked ? "请先迁移参数或移除下级目录。" : field === "level" ? "参数和附件将保留。" : ""}</p>
+      ${field === "level" && count ? `<label>迁移至 <select id="directoryMigration"><option value="">未指定</option>${unique(source.map(row => row.level)).filter(name => name !== old).map(name => `<option>${esc(name)}</option>`).join("")}</select></label>` : ""}
+      <button class="button" ${blocked ? "disabled" : ""}>确认删除</button><button type="button" id="directoryCancel" class="button">取消</button></form>`);
+  }
+  host.querySelectorAll(".directory-list").forEach(list => { list.scrollTop = offsets[scrollKey(list)] || 0; });
+  host.onclick = event => {
+    const button = event.target.closest("[data-command]");
+    if (!button) return;
+    try { Promise.resolve(operations[Number(button.dataset.command)]()).catch(error => toast(error.message, true)); }
+    catch (error) { toast(error.message, true); }
+  };
+  if (!edit) return;
+  const form = $("directoryForm");
+  const control = $("directoryInput");
+  $("directoryCancel").onclick = () => { directoryEdit = null; renderDirectory(); };
+  form.onkeydown = event => {
+    if (event.key === "Escape") { event.preventDefault(); $("directoryCancel").click(); }
+    if (event.key === "Enter" && event.isComposing) event.preventDefault();
+  };
+  function update() {
+    edit.value = control.value;
+    if (edit.mode !== "batch") return;
+    const rows = batchRows(edit.field, edit.value);
+    const total = rows.filter(row => row.status === "将新增").length;
+    $("directoryPreview").innerHTML = `<table><thead><tr><th>名称</th><th>处理结果</th></tr></thead><tbody>${rows.map(row => `<tr><td>${esc(row.name)}</td><td>${row.status}</td></tr>`).join("")}</tbody></table>`;
+    $("directorySubmit").textContent = `添加 ${total} 个${directoryLabels[edit.field]}`;
+    $("directorySubmit").disabled = !total;
+  }
+  if (control) { control.oninput = update; update(); }
+  form.onsubmit = event => {
+    event.preventDefault();
+    const { field, value, old, mode } = edit;
+    if (mode === "single") {
+      const name = value.trim();
+      if (!name || name !== old && batchRows(field, name)[0]?.status === "当前范围已有") {
+        $("directoryError").textContent = name ? "当前范围已有同名项" : "请输入名称";
+        if (name) {
+          const locate = document.createElement("button");
+          locate.type = "button";
+          locate.textContent = "定位已有项";
+          locate.onclick = () => [...host.querySelectorAll(".directory-item")].find(button => button.textContent === name && button.closest(".directory-column") === form.closest(".directory-column"))?.scrollIntoView({ block: "nearest" });
+          $("directoryError").append(" ", locate);
+        }
+        return;
+      }
+    }
+    const names = mode === "remove" ? [] : mode === "batch"
+      ? batchRows(field, value).filter(row => row.status === "将新增").map(row => row.name) : [value.trim()];
+    const submit = form.querySelector('button:not([type])');
+    submit.disabled = true;
+    run(async () => {
+      try { await save(field, names, old, $("directoryMigration")?.value); }
+      finally { submit.disabled = false; }
+    });
   };
 }
 action("manageCatalog", () => manageDirectory());
-action("manageLevels", () => manageDirectory(true));
 function applyTableText() {
   const preference = $("tableText").value;
   $("libraryView").classList.toggle("large-table-text", preference === "large");

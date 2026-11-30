@@ -74,7 +74,7 @@ app.whenReady().then(() => {
   handle("batch", (ids, c) => store.batch(ids, c));
   handle("trash", (ids, d) => store.trash(ids, d));
   handle("catalog", () => store.data.catalog || []);
-  handle("editCatalog", ({ field, line, product, old, names }) => {
+  handle("editCatalog", ({ field, line, product, old, names, migration }) => {
     if (!["line", "product", "category", "level"].includes(field) ||
         !Array.isArray(names) || names.some(name => typeof name !== "string" || !name.trim()) ||
         (old !== undefined && names.length > 1)) throw Error("无效的目录操作");
@@ -83,20 +83,28 @@ app.whenReady().then(() => {
       (field !== "category" || (row.line === line && row.product === product));
     const related = old === undefined ? [] : store.data.rows.filter(row => belongs(row) && row[field] === old);
     const saved = old === undefined ? [] : catalog.filter(row => belongs(row) && row[field] === old);
-    if (!names.length && (related.length || saved.some(row => row.category && field !== "category" || row.product && field === "line")))
+    if (field !== "level" && !names.length && (related.length || saved.some(row => row.category && field !== "category" || row.product && field === "line")))
       throw Error("请先迁移引用此项的参数或移除其下级目录");
     const value = names[0];
-    const next = catalog.filter(row => !saved.includes(row) || value);
-    for (const row of [...saved, ...related]) row[field] = value;
-    if (old === undefined) {
+    const existing = new Set([...catalog, ...store.data.rows].filter(belongs).map(row => row[field]));
+    if (names.some(name => name !== old && existing.has(name))) throw Error("当前范围已有同名项");
+    if (field === "level" && !value && migration && (migration === old || !existing.has(migration)))
+      throw Error("迁移目标级别不存在");
+    const next = catalog.filter(row => !saved.includes(row) || value).map(row =>
+      saved.includes(row) ? { ...row, [field]: value } : row);
+    if (old === undefined || (value && !saved.length)) {
       for (const name of new Set(names)) next.push({
         ...(field === "product" || field === "category" ? { line } : {}),
         ...(field === "category" ? { product } : {}),
         [field]: name,
       });
     }
-    store.data.catalog = next;
-    store.flush();
+    const previous = store.data;
+    const changed = new Set(related);
+    store.data = { ...previous, catalog: next, rows: previous.rows.map(row =>
+      changed.has(row) ? { ...row, [field]: value ?? migration ?? "" } : row) };
+    try { store.flush(); }
+    catch (error) { store.data = previous; throw error; }
   });
   handle("version", () => require("../package.json").version);
   handle("addFiles", async (id) => {

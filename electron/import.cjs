@@ -29,8 +29,34 @@ async function writeImportTemplate(file) {
   await workbook.xlsx.writeFile(file);
 }
 
-function mapRows(rows){const first=rows.findIndex(row=>row.some(v=>columns.content.includes(String(v).trim())));if(first<0)return rows.filter(r=>r.some(Boolean)).map(r=>({content:r.filter(Boolean).join(' '),stars:1}));const header=rows[first].map(x=>String(x).trim());return rows.slice(first+1).filter(r=>r.some(Boolean)).map(row=>{const result={};for(const [k,names]of Object.entries(columns)){const i=header.findIndex(h=>names.includes(h));if(i>=0)result[k]=String(row[i]??'');}return result;}).filter(r=>r.content);}
-async function parse(file){if(/\.xlsx$/i.test(file)){const w=new ExcelJS.Workbook();await w.xlsx.readFile(file);const result=[];w.eachSheet(s=>{if(w.getWorksheet(instructionsSheet)&&s.name!==dataSheet)return;const rows=[];s.eachRow({includeEmpty:true},r=>rows.push(Array.from({length:s.columnCount},(_,i)=>r.getCell(i+1).text)));result.push(...mapRows(rows).map(row=>({...row,source:s.name})));});return result;}
-if(/\.docx$/i.test(file)){const {value}=await mammoth.convertToHtml({path:file});const tables=[...value.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/g)];const decode=s=>s.replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").trim();if(tables.length)return tables.flatMap(t=>mapRows([...t[1].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(r=>[...r[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)].map(c=>decode(c[1])))));const text=(await mammoth.extractRawText({path:file})).value;return text.split(/\n+/).map(s=>s.trim()).filter(Boolean).map(content=>({content,stars:1}));}
+function mapRows(rows){const first=rows.findIndex(row=>row.some(v=>columns.content.includes(String(v).trim())));if(first<0)return rows.filter(r=>r.some(Boolean)).map(r=>({content:r.filter(Boolean).join(' '),stars:1}));const header=rows[first].map(x=>String(x).trim());return rows.slice(first+1).map((row,index)=>{const result={sourceRow:first+index+2};for(const [k,names]of Object.entries(columns)){const i=header.findIndex(h=>names.includes(h));if(i>=0)result[k]=String(row[i]??'');}return result;}).filter(r=>r.content);}
+async function parse(file){if(/\.xlsx$/i.test(file)){const w=new ExcelJS.Workbook();await w.xlsx.readFile(file);const result=[];w.eachSheet(s=>{if(w.getWorksheet(instructionsSheet)&&s.name!==dataSheet)return;const rows=[];s.eachRow({includeEmpty:true},r=>rows.push(Array.from({length:s.columnCount},(_,i)=>r.getCell(i+1).text)));result.push(...mapRows(rows).map(row=>({...row,source:row.sourceRow ? s.name + " · 第 " + row.sourceRow + " 行" : s.name})));});return result;}
+if (/\.docx$/i.test(file)) {
+  const { value } = await mammoth.convertToHtml({ path: file });
+  const decode = html => html.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim();
+  const rows = [];
+  const headings = [];
+  const blocks = value.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>|<h([1-6])[^>]*>([\s\S]*?)<\/h\2>|<(p|li)\b[^>]*>([\s\S]*?)<\/\4>/gi);
+  for (const [position, block] of [...blocks].entries()) {
+    if (block[2]) {
+      const depth = Number(block[2]);
+      headings.length = depth;
+      headings[depth - 1] = decode(block[3]);
+      continue;
+    }
+    const source = [...headings.filter(Boolean), "段块 " + (position + 1)].join(" › ");
+    if (block[1]) {
+      const cells = [...block[1].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map(row =>
+        [...row[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(cell => decode(cell[1])));
+      rows.push(...mapRows(cells).map(row => ({ ...row, source })));
+    } else {
+      const content = decode(block[5]);
+      if (content) rows.push({ content, source, stars: 1 });
+    }
+  }
+  return rows;
+}
 if(/\.json$/i.test(file))return JSON.parse(fs.readFileSync(file,'utf8'));throw Error('请选择 .docx 或 .xlsx 文件，旧版 .doc/.xls 请先另存为新格式');}
 module.exports={parse,mapRows,writeImportTemplate};

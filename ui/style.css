@@ -1235,3 +1235,14 @@ body[data-view="recycle"] #libraryView .filter-row :is(#line, #product) { displa
 #libraryView th:nth-child(3) { width: 24%; }
 #libraryView th:nth-child(4) { width: 9%; }
 #libraryView td { overflow-wrap: anywhere; }
+
+#dataView .data-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); max-width: 1000px; }
+#dataView .data-card { border-radius: 5px; padding: 12px 16px; }
+#dataView .data-card p { margin-block: 6px 12px; }
+.doc-settings { padding: 12px 16px; }
+#previewRows .empty-state { min-height: 0; padding: 24px; }
+.import-item { padding-block: 8px; }
+.import-item textarea { min-height: 54px; }
+.catalog-node-actions { display: none; padding-block: 4px; }
+.catalog-current > .catalog-node-actions { display: block; }
+.catalog-tree details { padding-inline-start: 8px; }

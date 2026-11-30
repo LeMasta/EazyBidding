@@ -317,13 +317,36 @@ app.whenReady().then(() => {
     }
     return true;
   });
+  handle("wordTemplateSample", async () => {
+    const file = await savePath("EazyBidding-Word输出模板示例.docx", "docx");
+    if (!file) return false;
+    const { Document, Packer, Paragraph } = require("docx");
+    const children = [
+      new Paragraph({ text: "{title}", heading: "Heading1" }),
+      new Paragraph("{#rows}"),
+      new Paragraph("{no}. {product}"),
+      new Paragraph("{content}"),
+      new Paragraph("{requirement}"),
+      new Paragraph("{/rows}"),
+    ];
+    fs.writeFileSync(file, await Packer.toBuffer(new Document({ sections: [{ children }] })));
+    return true;
+  });
   handle("template", async () => {
     const r = await dialog.showOpenDialog(win, {
       filters: [{ name: "Word 模板", extensions: ["docx"] }],
       properties: ["openFile"],
     });
-    if (!r.canceled)
+    if (!r.canceled) {
+      const PizZip = require("pizzip");
+      const Docxtemplater = require("docxtemplater");
+      try {
+        new Docxtemplater(new PizZip(fs.readFileSync(r.filePaths[0])), { paragraphLoop: true });
+      } catch {
+        throw Error("无法读取此 Word 输出模板。请确认文件为有效 .docx，并检查 {#rows} 与 {/rows} 是否成对。");
+      }
       fs.copyFileSync(r.filePaths[0], path.join(store.dir, "template.docx"));
+    }
     return !r.canceled;
   });
   let updateReady = false;

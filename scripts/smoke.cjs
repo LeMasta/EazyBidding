@@ -1,9 +1,17 @@
-const { app } = require("electron");
+const { app, dialog } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eb-ui-smoke-"));
 app.setPath("userData", dir);
+const proofFiles = ["first.txt", "second.txt"].map(name => {
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, name);
+  return file;
+});
+let proofPick = 0;
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [proofFiles[proofPick++]] });
+
 app.on("web-contents-created", (_, web) => {
   web.setBackgroundThrottling(false);
   web.once("did-finish-load", async () => {
@@ -63,14 +71,37 @@ app.on("web-contents-created", (_, web) => {
         assert((await api.list('',{},false))[0].content===original,'未保存内容污染参数库');
         await openEditor();$('editForm').elements.line.value='测试产品线';$('editForm').elements.line.dispatchEvent(new Event('change'));$('editForm').elements.product.value='测试新增';$('editForm').elements.content.value='新增后保存测试';$('saveEdit').click();await wait(()=>state.all.some(r=>r.product==='测试新增'));
         await wait(()=>$('detail').hidden);
+        $('new').click();
+        await wait(() => !$('detail').hidden);
+        $('editForm').elements.content.value = '连续选择附件验收';
+        $('saveAndAttach').click();
+        await wait(() => $('pendingProof').textContent.includes('first.txt'));
+        $('saveAndAttach').click();
+        await wait(() => $('pendingProof').textContent.includes('second.txt'));
+        assert($('pendingProof').children.length === 2, '追加附件覆盖了首批');
+        $('pendingProof').querySelector('button').click();
+        $('saveEdit').click();
+        await wait(() => $('detail').hidden);
+        const proofRow = state.all.find(r => r.content === '连续选择附件验收');
+        assert(proofRow.attachments.length === 1 && proofRow.attachments[0].name === 'second.txt', '附件保存结果错误');
+        await api.trash([proofRow.id], true);
+        await load();
         const created=state.all.find(r=>r.product==='测试新增');await api.trash([created.id],true);await load();
-        await navigate('recycle');assert(state.rows.length===1,'回收站范围错误');await openEditor(created);assert($('editForm').elements.content.disabled,'回收站仍可编辑');await closeEditor();
+        await navigate('recycle');assert(state.rows.some(r=>r.id===created.id) && state.rows.every(r=>r.deleted),'回收站范围错误');await openEditor(created);assert($('editForm').elements.content.disabled,'回收站仍可编辑');await closeEditor();
         await navigate('library');await resetFilters();
         await navigate('preview');assert(document.querySelectorAll('.previewCard').length===1,'文档清单未呈现');
         document.querySelector('[data-content]').value='仅用于当前文档';document.querySelector('[data-content]').dispatchEvent(new Event('input'));
         $('saveTask').click();await wait(()=>!!state.taskId);assert((await api.tasks()).length===1,'任务未保存');
         assert((await api.list('',{},false)).find(r=>r.id===chosen).content!=='仅用于当前文档','预览修改污染资料库');
         await navigate('import');state.importRows=[{product:'',content:'待校正参数',stars:1}];renderImport();assert($('confirmImport').disabled,'缺少产品时允许入库');
+        state.importRows.push({product:'原产品',content:'保留归属',stars:0});
+        renderImport();
+        $('imports').querySelector('[data-select-import]').click();
+        $('defaultProduct').value='导入测试产品';
+        $('applySelected').click();
+        assert(state.importRows[1].product === '原产品', '所选批量修改影响了未选行');
+        state.importRows.pop();
+        renderImport();
         $('defaultProduct').value='导入测试产品';$('applyDefaults').click();await wait(()=>!$('confirmImport').disabled);
         $('confirmImport').click();await wait(()=>state.view==='library');await wait(()=>state.importRows.length===0);await wait(()=>state.all.some(r=>r.product==='导入测试产品'));
         const imported=state.all.find(r=>r.product==='导入测试产品');await api.trash([imported.id],true);await load();await resetFilters();

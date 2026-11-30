@@ -866,6 +866,9 @@ action("newTask", async () => {
   renderPreview();
   await tasks();
 });
+action("wordTemplateSample", async () => {
+  if (await api.wordTemplateSample()) toast("Word 模板示例已保存");
+});
 action("template", () => {
   modal(
     "使用自己的 Word 模板",
@@ -913,7 +916,7 @@ function renderImport() {
   $("imports").innerHTML = data
     .map(
       (r, i) =>
-        `<div class="import-item" data-import-index="${i}"><span class="item-num">${i + 1}</span><div><div class="import-fields"><input data-key="line" aria-label="产品线" placeholder="产品线" value="${esc(r.line)}"><input data-key="product" aria-label="产品名称" placeholder="产品名称 *" value="${esc(r.product)}"><input data-key="category" aria-label="功能分类" placeholder="功能分类（可空）" value="${esc(r.category)}"><select data-key="stars" aria-label="推荐指数">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${Number(r.stars ?? 1) === n ? "selected" : ""}>${"★".repeat(n)}</option>`).join("")}</select><button class="icon-button" data-remove-row="${i}" title="移除候选条目">×</button></div><div class="import-content"><label class="field">参数内容 *<textarea data-key="content">${esc(r.content)}</textarea></label><label class="field">参数要求<textarea data-key="requirement">${esc(r.requirement)}</textarea></label></div>${r.source ? `<small>来源 ${esc(r.source)}</small>` : ""}${r.proofHint ? `<p class="muted">待关联本地材料 · ${esc(r.proofHint)}</p>` : ""}<div class="invalid-note"></div></div></div>`,
+        `<div class="import-item" data-import-index="${i}"><label class="item-num"><input type="checkbox" data-select-import="${i}" aria-label="选择候选条目 ${i + 1}" ${r.selected ? "checked" : ""}>${i + 1}</label><div><div class="import-fields"><input data-key="line" aria-label="产品线" placeholder="产品线" value="${esc(r.line)}"><input data-key="product" aria-label="产品名称" placeholder="产品名称 *" value="${esc(r.product)}"><input data-key="category" aria-label="功能分类" placeholder="功能分类（可空）" value="${esc(r.category)}"><select data-key="stars" aria-label="推荐指数">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${Number(r.stars ?? 1) === n ? "selected" : ""}>${"★".repeat(n)}</option>`).join("")}</select><button class="icon-button" data-remove-row="${i}" title="移除候选条目">×</button></div><div class="import-content"><label class="field">参数内容 *<textarea data-key="content">${esc(r.content)}</textarea></label><label class="field">参数要求<textarea data-key="requirement">${esc(r.requirement)}</textarea></label></div>${r.source ? `<small>来源 ${esc(r.source)}</small>` : ""}${r.proofHint ? `<p class="muted">待关联本地材料 · ${esc(r.proofHint)}</p>` : ""}<div class="invalid-note"></div></div></div>`,
     )
     .join("");
   $("imports")
@@ -936,6 +939,18 @@ function renderImport() {
           renderImport();
         }),
     );
+  const refreshSelection = () => {
+    const count = data.filter(row => row.selected).length;
+    $("applySelected").disabled = !count;
+    $("applySelected").textContent = `应用到所选（${count}）`;
+  };
+  for (const input of $("imports").querySelectorAll("[data-select-import]")) {
+    input.onchange = () => {
+      data[Number(input.dataset.selectImport)].selected = input.checked;
+      refreshSelection();
+    };
+  }
+  refreshSelection();
   validateImport();
 }
 async function chooseImport() {
@@ -962,25 +977,40 @@ action("downloadImportTemplate", async () => {
 });
 action("chooseImport", chooseImport);
 action("cancelImport", chooseImport);
-action("applyDefaults", () => {
+function applyImportDefaults(selectedOnly) {
   const values = {
     line: $("defaultLine").value.trim(),
     product: $("defaultProduct").value.trim(),
     category: $("defaultCategory").value.trim(),
+    level: $("defaultLevel").value.trim(),
   };
   if (!Object.values(values).some(Boolean))
     throw Error("请先填写需要统一设置的归属信息");
-  state.importRows.forEach((r) => {
+  state.importRows.filter(row => !selectedOnly || row.selected).forEach((r) => {
     for (const [k, v] of Object.entries(values)) if (v) r[k] = v;
   });
   renderImport();
-  toast("已应用到全部候选条目");
-});
+  toast(selectedOnly ? "已应用到所选候选条目" : "已应用到全部候选条目");
+}
+action("applyDefaults", () => applyImportDefaults(false));
+action("applySelected", () => applyImportDefaults(true));
+function importKey(row) {
+  return JSON.stringify(["line", "product", "category", "content"].map(key => String(row[key] ?? "").trim()));
+}
 action("confirmImport", () =>
   busy($("confirmImport"), "正在入库…", async () => {
     if (state.importRows.some((r) => !validImport(r)))
       throw Error("请补齐必填项");
-    const n = await api.importRows(state.importRows);
+    const keys = new Set(state.all.filter(row => !row.deleted).map(importKey));
+    const fresh = state.importRows.filter(row => {
+      const key = importKey(row);
+      if (keys.has(key)) return false;
+      keys.add(key);
+      return true;
+    });
+    const duplicates = state.importRows.length - fresh.length;
+    if (duplicates && !(await ask("发现重复条目", `发现 ${duplicates} 条归属与正文相同的条目。是否跳过重复项，导入其余 ${fresh.length} 条？`, "跳过重复项"))) return;
+    const n = fresh.length ? await api.importRows(fresh) : 0;
     state.importRows = [];
     $("importReview").hidden = true;
     $("importStart").hidden = false;
@@ -1164,8 +1194,8 @@ function manageDirectory(levels = false) {
   }
   function item(name, field, context, children = "") {
     return `<li><details open><summary>${esc(name || "未分产品线")}</summary>
-      ${name ? button("改名", field, context, name) + button("删除", field, {...context, remove: true}, name) : ""}
-      ${children}</details></li>`;
+      <div class="catalog-node-actions">${name ? button("改名", field, context, name) + button("删除", field, {...context, remove: true}, name) : ""}
+      ${children.split("<ul>")[0]}</div>${children.includes("<ul>") ? children.slice(children.indexOf("<ul>")) : ""}</details></li>`;
   }
   const lines = [...new Set(source.map(row => row.line).filter(line => line !== undefined))];
   const tree = levels
@@ -1183,17 +1213,50 @@ function manageDirectory(levels = false) {
     button(levels ? "新增级别" : "新建产品线", levels ? "level" : "line") +
     '<ul class="catalog-tree">' + tree + '</ul><div id="catalogEditor"></div>');
   $("modalBody").onclick = event => {
+    const summary = event.target.closest(".catalog-tree summary");
+    if (summary && !summary.parentElement.classList.contains("catalog-current")) {
+      event.preventDefault();
+      summary.parentElement.open = true;
+      $("modalBody").querySelector(".catalog-current")?.classList.remove("catalog-current");
+      summary.parentElement.classList.add("catalog-current");
+    }
     const index = event.target.dataset.catalogAction;
     if (index === undefined) return;
     const operation = actions[Number(index)];
     const host = $("catalogEditor");
     event.target.after(host);
     host.innerHTML = `<form><label>${operation.remove ? "确认删除「" + esc(operation.old) + "」" : "名称"}</label>
-      ${operation.remove ? "" : operation.old ? '<input name="names" required value="' + esc(operation.old) + '">' : '<textarea name="names" required placeholder="每行一个名称"></textarea>'}
-      <button class="button primary">确认</button></form>`;
+      ${operation.remove ? "" : operation.old ? '<input name="names" required value="' + esc(operation.old) + '">' : '<input name="names" required><button type="button" id="pasteCatalog" class="button small">批量粘贴</button>'}
+      <p id="catalogPreview" aria-live="polite"></p><button class="button primary">确认</button></form>`;
+    if ($("pasteCatalog")) $("pasteCatalog").onclick = () => {
+      const input = host.querySelector('[name="names"]');
+      const textarea = document.createElement("textarea");
+      textarea.name = "names";
+      textarea.required = true;
+      textarea.placeholder = "每行一个名称，可粘贴 Excel 一列";
+      textarea.value = input.value;
+      input.replaceWith(textarea);
+      $("pasteCatalog").remove();
+      textarea.focus();
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const namesFor = form => operation.remove ? [] : form.elements.names.value.split(/\r?\n/)
+      .map(name => name.trim()).filter(Boolean);
+    const existing = new Set(source.filter(row =>
+      (!("line" in operation) || row.line === operation.line) &&
+      (!("product" in operation) || row.product === operation.product))
+      .map(row => row[operation.field]).filter(Boolean));
+    host.oninput = event => {
+      const names = namesFor(event.target.form);
+      const unique = [...new Set(names)];
+      const known = unique.filter(name => name !== operation.old && existing.has(name));
+      const scope = [operation.line, operation.product].filter(Boolean).join(" › ") || "根级";
+      $("catalogPreview").textContent = `${scope} · 可提交 ${unique.length - known.length} 项 · 输入重复 ${names.length - unique.length} 项 · 已有 ${known.length} 项${known.length ? "（" + known.join("、") + "）" : ""}`;
+    };
     host.querySelector("form").onsubmit = event => {
       event.preventDefault();
-      const names = operation.remove ? [] : event.target.elements.names.value.split(/\r?\n/).map(name => name.trim()).filter(Boolean);
+      const names = [...new Set(namesFor(event.target))].filter(name => name === operation.old || !existing.has(name));
+      if (!operation.remove && !names.length) return;
       run(async () => {
         await api.editCatalog({ ...operation, names });
         await load();
